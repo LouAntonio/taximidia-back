@@ -7,6 +7,8 @@ services:
             POSTGRES_USER: ${POSTGRES_USER:-taximidia}
             POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taximidia}
             POSTGRES_DB: ${POSTGRES_DB:-taximidia}
+            TZ: Africa/Luanda
+            PGTZ: Africa/Luanda
         ports:
             - '5432:5432'
         volumes:
@@ -21,5 +23,60 @@ services:
             timeout: 5s
             retries: 10
 
+    redis:
+        image: redis:7-alpine
+        container_name: taximidia-redis
+        restart: unless-stopped
+        command: ['redis-server', '--appendonly', 'yes']
+        environment:
+            TZ: Africa/Luanda
+        ports:
+            - '6379:6379'
+        volumes:
+            - taximidia_redisdata:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    api:
+        build: .
+        container_name: taximidia-api
+        restart: unless-stopped
+        env_file: .env
+        environment:
+            NODE_ENV: production
+            TZ: Africa/Luanda
+            DATABASE_URL: postgresql://${POSTGRES_USER:-taximidia}:${POSTGRES_PASSWORD:-taximidia}@postgres:5432/${POSTGRES_DB:-taximidia}?schema=public
+            REDIS_URL: redis://redis:6379
+        ports:
+            - '3000:3000'
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
+    caddy:
+        image: caddy:2-alpine
+        container_name: taximidia-caddy
+        restart: unless-stopped
+        environment:
+            TZ: Africa/Luanda
+            CADDY_DOMAIN: ${CADDY_DOMAIN:-localhost}
+        ports:
+            - '80:80'
+            - '443:443'
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - taximidia_caddy_data:/data
+            - taximidia_caddy_config:/config
+        depends_on:
+            - api
+
 volumes:
     taximidia_pgdata:
+    taximidia_redisdata:
+    taximidia_caddy_data:
+    taximidia_caddy_config:
