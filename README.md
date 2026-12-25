@@ -23,7 +23,9 @@
 
 ## Description
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+Backend da plataforma TaxiMidia (NestJS + Better Auth + Prisma 7 + PostgreSQL/PostGIS).
+
+A documentação técnica completa está em [`docs/`](./docs/README.md) — System Design, arquitectura de dados, RBAC e configuração de ambiente.
 
 ## Project setup
 
