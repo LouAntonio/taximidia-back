@@ -1,0 +1,18 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+.nyc_output/
+
+# Documentation and agent instruction folders
+**/*.md
+.agents/
+.claude/
+
+# Environment, lock files and generated code
+.env
+.env.*
+package-lock.json
+src/generated/
+**/*.generated.ts
