@@ -1,0 +1,493 @@
+generator client {
+	provider = "prisma-client"
+	output   = "../src/generated/prisma"
+}
+
+datasource db {
+	provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums — integridade de estado no PostgreSQL
+// ---------------------------------------------------------------------------
+
+enum GlobalRole {
+	ADMIN
+	MODERATOR
+	FLEET_MANAGER
+	FINANCE
+	USER
+}
+
+enum OrganizationType {
+	ADVERTISER
+	FLEET_PARTNER
+}
+
+enum MemberRole {
+	owner
+	admin
+	campaign_manager
+	billing_manager
+	viewer
+	fleet_supervisor
+}
+
+enum CampaignStatus {
+	DRAFT
+	PENDING_REVIEW
+	APPROVED
+	REJECTED
+	SCHEDULED
+	ACTIVE
+	PAUSED
+	COMPLETED
+	CANCELLED
+}
+
+enum CreativeStatus {
+	DRAFT
+	PENDING_REVIEW
+	APPROVED
+	REJECTED
+	ARCHIVED
+}
+
+enum CreativeType {
+	IMAGE
+	VIDEO
+}
+
+enum VehicleStatus {
+	ACTIVE
+	INACTIVE
+	MAINTENANCE
+	SUSPENDED
+}
+
+enum ScreenStatus {
+	ONLINE
+	OFFLINE
+	ERROR
+	MAINTENANCE
+}
+
+enum SimCardStatus {
+	AVAILABLE
+	ASSIGNED
+	SUSPENDED
+	CANCELLED
+}
+
+enum ZoneType {
+	CITY
+	AIRPORT_CORRIDOR
+	COMMERCIAL
+	CUSTOM
+}
+
+enum InvoiceStatus {
+	PENDING
+	PAID
+	OVERDUE
+	VOID
+}
+
+enum ProofStatus {
+	PENDING
+	APPROVED
+	REJECTED
+}
+
+enum PayoutStatus {
+	PENDING
+	APPROVED
+	PAID
+	CANCELLED
+}
+
+// ---------------------------------------------------------------------------
+// Better Auth core + plugins (admin, organization, magic-link, bearer)
+// ---------------------------------------------------------------------------
+
+model User {
+	id            String     @id
+	name          String
+	email         String     @unique
+	emailVerified Boolean    @default(false)
+	image         String?
+	createdAt     DateTime   @default(now())
+	updatedAt     DateTime   @default(now()) @updatedAt
+	role          GlobalRole @default(USER)
+	banned        Boolean?   @default(false)
+	banReason     String?
+	banExpires    DateTime?
+
+	sessions           Session[]
+	accounts           Account[]
+	members            Member[]
+	createdInvitations Invitation[]    @relation("InvitationInviter")
+	createdCreatives   Creative[]      @relation("CreativeCreator")
+	reviewedCreatives  Creative[]      @relation("CreativeReviewer")
+	createdCampaigns   Campaign[]      @relation("CampaignCreator")
+	reviewedCampaigns  Campaign[]      @relation("CampaignReviewer")
+	reviewedPaymentProofs PaymentProof[] @relation("ProofReviewer")
+	auditLogs          AuditLog[]
+}
+
+model Session {
+	id                   String   @id
+	expiresAt            DateTime
+	token                String   @unique
+	createdAt            DateTime @default(now())
+	updatedAt            DateTime @default(now()) @updatedAt
+	ipAddress            String?
+	userAgent            String?
+	userId               String
+	activeOrganizationId String?
+	impersonatedBy       String?
+
+	user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+	@@index([userId])
+}
+
+model Account {
+	id                    String    @id
+	accountId             String
+	providerId            String
+	userId                String
+	accessToken           String?
+	refreshToken          String?
+	idToken               String?
+	accessTokenExpiresAt  DateTime?
+	refreshTokenExpiresAt DateTime?
+	scope                 String?
+	password              String?
+	createdAt             DateTime  @default(now())
+	updatedAt             DateTime  @default(now()) @updatedAt
+
+	user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+	@@unique([providerId, accountId])
+	@@index([userId])
+}
+
+model Verification {
+	id         String   @id
+	identifier String
+	value      String
+	expiresAt  DateTime
+	createdAt  DateTime @default(now())
+	updatedAt  DateTime @default(now()) @updatedAt
+
+	@@index([identifier])
+}
+
+model Organization {
+	id          String           @id
+	name        String
+	slug        String           @unique
+	logo        String?
+	metadata    String?
+	createdAt   DateTime         @default(now())
+	updatedAt   DateTime         @default(now()) @updatedAt
+	type        OrganizationType @default(ADVERTISER)
+
+	members     Member[]
+	invitations Invitation[]
+	vehicles    Vehicle[]
+	simCards    SimCard[]
+	creatives   Creative[]
+	campaigns   Campaign[]
+	invoices    Invoice[]
+	payouts     Payout[]
+	auditLogs   AuditLog[]
+}
+
+model Member {
+	id             String     @id
+	organizationId String
+	userId         String
+	role           MemberRole @default(viewer)
+	createdAt      DateTime   @default(now())
+	updatedAt      DateTime   @default(now()) @updatedAt
+
+	organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+	user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+	@@unique([userId, organizationId])
+	@@index([organizationId])
+}
+
+model Invitation {
+	id             String     @id
+	organizationId String
+	email          String
+	role           MemberRole?
+	status         String     @default("pending")
+	expiresAt      DateTime
+	inviterId      String
+	createdAt      DateTime   @default(now())
+	updatedAt      DateTime   @default(now()) @updatedAt
+
+	organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+	inviter      User         @relation("InvitationInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+
+	@@index([organizationId])
+	@@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Domínio DOOH — frota, ecrãs Huidu, chips SIM, zonas PostGIS, campanhas
+// ---------------------------------------------------------------------------
+
+model Vehicle {
+	id             String        @id @default(cuid())
+	licensePlate   String        @unique
+	status         VehicleStatus @default(ACTIVE)
+	organizationId String?
+	simCardId      String?       @unique
+	latitude       Float?
+	longitude      Float?
+	// Mantida por trigger a partir de latitude/longitude; consultada apenas via SQL PostGIS.
+	location       Unsupported("geography(Point, 4326)")?
+	lastSeenAt     DateTime?
+	createdAt      DateTime      @default(now())
+	updatedAt      DateTime      @default(now()) @updatedAt
+
+	organization Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+	simCard      SimCard?        @relation(fields: [simCardId], references: [id], onDelete: SetNull)
+	screen       Screen?
+	positions    GpsPosition[]
+	impressions  ImpressionEvent[]
+
+	@@index([organizationId])
+	@@index([status])
+	@@index([location], type: Gist, map: "vehicle_location_gist")
+}
+
+model SimCard {
+	id             String        @id @default(cuid())
+	iccid          String        @unique
+	phoneNumber    String?       @unique
+	carrier        String?
+	status         SimCardStatus @default(AVAILABLE)
+	organizationId String?
+	createdAt      DateTime      @default(now())
+	updatedAt      DateTime      @default(now()) @updatedAt
+
+	organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+	vehicle      Vehicle?
+
+	@@index([organizationId])
+	@@index([status])
+}
+
+model Screen {
+	id             String       @id @default(cuid())
+	deviceCode     String       @unique
+	model          String?
+	firmware       String?
+	status         ScreenStatus @default(OFFLINE)
+	vehicleId      String       @unique
+	lastHeartbeatAt DateTime?
+	createdAt      DateTime     @default(now())
+	updatedAt      DateTime     @default(now()) @updatedAt
+
+	vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+	@@index([status])
+}
+
+model Zone {
+	id        String   @id @default(cuid())
+	name      String
+	slug      String   @unique
+	type      ZoneType @default(CUSTOM)
+	city      String
+	// Polígono 4326 preenchido via repositório geoespacial (SQL parametrizado).
+	boundary  Unsupported("geometry(Polygon, 4326)")?
+	createdAt DateTime @default(now())
+	updatedAt DateTime @default(now()) @updatedAt
+
+	campaigns CampaignZone[]
+
+	@@index([city])
+	@@index([boundary], type: Gist, map: "zone_boundary_gist")
+}
+
+model GpsPosition {
+	id        String   @id @default(cuid())
+	vehicleId String
+	latitude  Float
+	longitude Float
+	location  Unsupported("geography(Point, 4326)")?
+	recordedAt DateTime @default(now())
+
+	vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+	@@index([vehicleId, recordedAt])
+	@@index([location], type: Gist, map: "gps_position_location_gist")
+}
+
+model Creative {
+	id             String         @id @default(cuid())
+	organizationId String
+	name           String
+	type           CreativeType
+	mimeType       String
+	storageKey     String         @unique
+	durationSeconds Int
+	status         CreativeStatus @default(DRAFT)
+	rejectionReason String?
+	createdById    String?
+	reviewedById   String?
+	reviewedAt     DateTime?
+	createdAt      DateTime       @default(now())
+	updatedAt      DateTime       @default(now()) @updatedAt
+
+	organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+	createdBy    User?               @relation("CreativeCreator", fields: [createdById], references: [id], onDelete: SetNull)
+	reviewedBy   User?               @relation("CreativeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+	campaigns    CampaignCreative[]
+
+	@@index([organizationId, status])
+}
+
+model Campaign {
+	id              String         @id @default(cuid())
+	organizationId  String
+	name            String
+	status          CampaignStatus @default(DRAFT)
+	startAt         DateTime
+	endAt           DateTime
+	budgetCents     Int
+	currency        String         @default("EUR")
+	rejectionReason String?
+	createdById     String?
+	reviewedById    String?
+	reviewedAt      DateTime?
+	createdAt       DateTime       @default(now())
+	updatedAt       DateTime       @default(now()) @updatedAt
+
+	organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+	createdBy    User?              @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
+	reviewedBy   User?              @relation("CampaignReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+	zones        CampaignZone[]
+	creatives    CampaignCreative[]
+	impressions  ImpressionEvent[]
+	invoices     Invoice[]
+
+	@@unique([organizationId, name])
+	@@index([organizationId, status])
+	@@index([startAt, endAt])
+}
+
+model CampaignZone {
+	campaignId String
+	zoneId     String
+
+	campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+	zone     Zone     @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+	@@id([campaignId, zoneId])
+}
+
+model CampaignCreative {
+	campaignId String
+	creativeId String
+	weight     Int    @default(1)
+
+	campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+	creative Creative @relation(fields: [creativeId], references: [id], onDelete: Cascade)
+
+	@@id([campaignId, creativeId])
+}
+
+model ImpressionEvent {
+	id         String   @id @default(cuid())
+	campaignId String
+	vehicleId  String
+	recordedAt DateTime @default(now())
+	metadata   Json?
+
+	campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+	vehicle  Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+	@@index([campaignId, recordedAt])
+	@@index([vehicleId, recordedAt])
+}
+
+model Invoice {
+	id             String        @id @default(cuid())
+	organizationId String
+	campaignId     String?
+	number         String        @unique
+	amountCents    Int
+	currency       String        @default("EUR")
+	status         InvoiceStatus @default(PENDING)
+	dueAt          DateTime?
+	createdAt      DateTime      @default(now())
+	updatedAt      DateTime      @default(now()) @updatedAt
+
+	organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+	campaign     Campaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+	proofs       PaymentProof[]
+
+	@@index([organizationId, status])
+}
+
+model PaymentProof {
+	id             String      @id @default(cuid())
+	invoiceId      String
+	ibanSuffix     String
+	amountCents    Int
+	storageKey     String
+	status         ProofStatus @default(PENDING)
+	rejectionReason String?
+	reviewedById   String?
+	reviewedAt     DateTime?
+	createdAt      DateTime    @default(now())
+	updatedAt      DateTime    @default(now()) @updatedAt
+
+	invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+	reviewedBy User?   @relation("ProofReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+	@@index([invoiceId])
+	@@index([status])
+}
+
+model Payout {
+	id             String       @id @default(cuid())
+	organizationId String
+	amountCents    Int
+	currency       String       @default("EUR")
+	status         PayoutStatus @default(PENDING)
+	periodStart    DateTime
+	periodEnd      DateTime
+	ibanSuffix     String?
+	createdAt      DateTime     @default(now())
+	updatedAt      DateTime     @default(now()) @updatedAt
+
+	organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+	@@index([organizationId, status])
+}
+
+model AuditLog {
+	id             String   @id @default(cuid())
+	actorUserId    String?
+	organizationId String?
+	action         String
+	targetType     String
+	targetId       String
+	metadata       Json?
+	createdAt      DateTime @default(now())
+
+	actor        User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+	organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+	@@index([organizationId, createdAt])
+	@@index([actorUserId, createdAt])
+}

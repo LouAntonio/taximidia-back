@@ -13,7 +13,6 @@
 		".nyc_output",
 		".agents",
 		".claude",
-		"src/generated",
 		"**/*spec.ts",
 		"**/*.generated.ts"
 	]
