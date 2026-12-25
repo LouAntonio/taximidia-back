@@ -108,10 +108,11 @@ enum PayoutStatus {
 
 // ---------------------------------------------------------------------------
 // Better Auth core + plugins (admin, organization, magic-link, bearer)
+// Todos os IDs são UUIDv7 gerados no backend (Prisma Client / Better Auth).
 // ---------------------------------------------------------------------------
 
 model User {
-	id            String     @id
+	id            String     @id @default(uuid(7)) @db.Uuid
 	name          String
 	email         String     @unique
 	emailVerified Boolean    @default(false)
@@ -122,6 +123,7 @@ model User {
 	banned        Boolean?   @default(false)
 	banReason     String?
 	banExpires    DateTime?
+	deletedAt     DateTime?
 
 	sessions           Session[]
 	accounts           Account[]
@@ -133,19 +135,21 @@ model User {
 	reviewedCampaigns  Campaign[]      @relation("CampaignReviewer")
 	reviewedPaymentProofs PaymentProof[] @relation("ProofReviewer")
 	auditLogs          AuditLog[]
+
+	@@index([deletedAt])
 }
 
 model Session {
-	id                   String   @id
+	id                   String   @id @default(uuid(7)) @db.Uuid
 	expiresAt            DateTime
 	token                String   @unique
 	createdAt            DateTime @default(now())
 	updatedAt            DateTime @default(now()) @updatedAt
 	ipAddress            String?
 	userAgent            String?
-	userId               String
-	activeOrganizationId String?
-	impersonatedBy       String?
+	userId               String   @db.Uuid
+	activeOrganizationId String?  @db.Uuid
+	impersonatedBy       String?  @db.Uuid
 
 	user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -153,10 +157,10 @@ model Session {
 }
 
 model Account {
-	id                    String    @id
+	id                    String    @id @default(uuid(7)) @db.Uuid
 	accountId             String
 	providerId            String
-	userId                String
+	userId                String    @db.Uuid
 	accessToken           String?
 	refreshToken          String?
 	idToken               String?
@@ -174,7 +178,7 @@ model Account {
 }
 
 model Verification {
-	id         String   @id
+	id         String   @id @default(uuid(7)) @db.Uuid
 	identifier String
 	value      String
 	expiresAt  DateTime
@@ -185,7 +189,7 @@ model Verification {
 }
 
 model Organization {
-	id          String           @id
+	id          String           @id @default(uuid(7)) @db.Uuid
 	name        String
 	slug        String           @unique
 	logo        String?
@@ -206,9 +210,9 @@ model Organization {
 }
 
 model Member {
-	id             String     @id
-	organizationId String
-	userId         String
+	id             String     @id @default(uuid(7)) @db.Uuid
+	organizationId String     @db.Uuid
+	userId         String     @db.Uuid
 	role           MemberRole @default(viewer)
 	createdAt      DateTime   @default(now())
 	updatedAt      DateTime   @default(now()) @updatedAt
@@ -221,13 +225,13 @@ model Member {
 }
 
 model Invitation {
-	id             String     @id
-	organizationId String
+	id             String     @id @default(uuid(7)) @db.Uuid
+	organizationId String     @db.Uuid
 	email          String
 	role           MemberRole?
 	status         String     @default("pending")
 	expiresAt      DateTime
-	inviterId      String
+	inviterId      String     @db.Uuid
 	createdAt      DateTime   @default(now())
 	updatedAt      DateTime   @default(now()) @updatedAt
 
@@ -240,14 +244,15 @@ model Invitation {
 
 // ---------------------------------------------------------------------------
 // Domínio DOOH — frota, ecrãs Huidu, chips SIM, zonas PostGIS, campanhas
+// Entidades de domínio: soft delete via deletedAt; unicidade libertada ao apagar.
 // ---------------------------------------------------------------------------
 
 model Vehicle {
-	id             String        @id @default(cuid())
+	id             String        @id @default(uuid(7)) @db.Uuid
 	licensePlate   String        @unique
 	status         VehicleStatus @default(ACTIVE)
-	organizationId String?
-	simCardId      String?       @unique
+	organizationId String?       @db.Uuid
+	simCardId      String?       @unique @db.Uuid
 	latitude       Float?
 	longitude      Float?
 	// Mantida por trigger a partir de latitude/longitude; consultada apenas via SQL PostGIS.
@@ -255,6 +260,7 @@ model Vehicle {
 	lastSeenAt     DateTime?
 	createdAt      DateTime      @default(now())
 	updatedAt      DateTime      @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	organization Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 	simCard      SimCard?        @relation(fields: [simCardId], references: [id], onDelete: SetNull)
@@ -264,44 +270,49 @@ model Vehicle {
 
 	@@index([organizationId])
 	@@index([status])
+	@@index([deletedAt])
 	@@index([location], type: Gist, map: "vehicle_location_gist")
 }
 
 model SimCard {
-	id             String        @id @default(cuid())
+	id             String        @id @default(uuid(7)) @db.Uuid
 	iccid          String        @unique
 	phoneNumber    String?       @unique
 	carrier        String?
 	status         SimCardStatus @default(AVAILABLE)
-	organizationId String?
+	organizationId String?       @db.Uuid
 	createdAt      DateTime      @default(now())
 	updatedAt      DateTime      @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 	vehicle      Vehicle?
 
 	@@index([organizationId])
 	@@index([status])
+	@@index([deletedAt])
 }
 
 model Screen {
-	id             String       @id @default(cuid())
+	id             String       @id @default(uuid(7)) @db.Uuid
 	deviceCode     String       @unique
 	model          String?
 	firmware       String?
 	status         ScreenStatus @default(OFFLINE)
-	vehicleId      String       @unique
+	vehicleId      String       @unique @db.Uuid
 	lastHeartbeatAt DateTime?
 	createdAt      DateTime     @default(now())
 	updatedAt      DateTime     @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
 
 	@@index([status])
+	@@index([deletedAt])
 }
 
 model Zone {
-	id        String   @id @default(cuid())
+	id        String   @id @default(uuid(7)) @db.Uuid
 	name      String
 	slug      String   @unique
 	type      ZoneType @default(CUSTOM)
@@ -310,16 +321,18 @@ model Zone {
 	boundary  Unsupported("geometry(Polygon, 4326)")?
 	createdAt DateTime @default(now())
 	updatedAt DateTime @default(now()) @updatedAt
+	deletedAt DateTime?
 
 	campaigns CampaignZone[]
 
 	@@index([city])
+	@@index([deletedAt])
 	@@index([boundary], type: Gist, map: "zone_boundary_gist")
 }
 
 model GpsPosition {
-	id        String   @id @default(cuid())
-	vehicleId String
+	id        String   @id @default(uuid(7)) @db.Uuid
+	vehicleId String   @db.Uuid
 	latitude  Float
 	longitude Float
 	location  Unsupported("geography(Point, 4326)")?
@@ -332,8 +345,8 @@ model GpsPosition {
 }
 
 model Creative {
-	id             String         @id @default(cuid())
-	organizationId String
+	id             String         @id @default(uuid(7)) @db.Uuid
+	organizationId String         @db.Uuid
 	name           String
 	type           CreativeType
 	mimeType       String
@@ -341,11 +354,12 @@ model Creative {
 	durationSeconds Int
 	status         CreativeStatus @default(DRAFT)
 	rejectionReason String?
-	createdById    String?
-	reviewedById   String?
+	createdById    String?        @db.Uuid
+	reviewedById   String?        @db.Uuid
 	reviewedAt     DateTime?
 	createdAt      DateTime       @default(now())
 	updatedAt      DateTime       @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 	createdBy    User?               @relation("CreativeCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -353,11 +367,12 @@ model Creative {
 	campaigns    CampaignCreative[]
 
 	@@index([organizationId, status])
+	@@index([deletedAt])
 }
 
 model Campaign {
-	id              String         @id @default(cuid())
-	organizationId  String
+	id              String         @id @default(uuid(7)) @db.Uuid
+	organizationId  String         @db.Uuid
 	name            String
 	status          CampaignStatus @default(DRAFT)
 	startAt         DateTime
@@ -365,11 +380,12 @@ model Campaign {
 	budgetCents     Int
 	currency        String         @default("EUR")
 	rejectionReason String?
-	createdById     String?
-	reviewedById    String?
+	createdById     String?        @db.Uuid
+	reviewedById    String?        @db.Uuid
 	reviewedAt      DateTime?
 	createdAt       DateTime       @default(now())
 	updatedAt       DateTime       @default(now()) @updatedAt
+	deletedAt       DateTime?
 
 	organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 	createdBy    User?              @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -382,11 +398,12 @@ model Campaign {
 	@@unique([organizationId, name])
 	@@index([organizationId, status])
 	@@index([startAt, endAt])
+	@@index([deletedAt])
 }
 
 model CampaignZone {
-	campaignId String
-	zoneId     String
+	campaignId String @db.Uuid
+	zoneId     String @db.Uuid
 
 	campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 	zone     Zone     @relation(fields: [zoneId], references: [id], onDelete: Cascade)
@@ -395,8 +412,8 @@ model CampaignZone {
 }
 
 model CampaignCreative {
-	campaignId String
-	creativeId String
+	campaignId String @db.Uuid
+	creativeId String @db.Uuid
 	weight     Int    @default(1)
 
 	campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
@@ -406,9 +423,9 @@ model CampaignCreative {
 }
 
 model ImpressionEvent {
-	id         String   @id @default(cuid())
-	campaignId String
-	vehicleId  String
+	id         String   @id @default(uuid(7)) @db.Uuid
+	campaignId String   @db.Uuid
+	vehicleId  String   @db.Uuid
 	recordedAt DateTime @default(now())
 	metadata   Json?
 
@@ -420,9 +437,9 @@ model ImpressionEvent {
 }
 
 model Invoice {
-	id             String        @id @default(cuid())
-	organizationId String
-	campaignId     String?
+	id             String        @id @default(uuid(7)) @db.Uuid
+	organizationId String        @db.Uuid
+	campaignId     String?       @db.Uuid
 	number         String        @unique
 	amountCents    Int
 	currency       String        @default("EUR")
@@ -430,37 +447,41 @@ model Invoice {
 	dueAt          DateTime?
 	createdAt      DateTime      @default(now())
 	updatedAt      DateTime      @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 	campaign     Campaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
 	proofs       PaymentProof[]
 
 	@@index([organizationId, status])
+	@@index([deletedAt])
 }
 
 model PaymentProof {
-	id             String      @id @default(cuid())
-	invoiceId      String
+	id             String      @id @default(uuid(7)) @db.Uuid
+	invoiceId      String      @db.Uuid
 	ibanSuffix     String
 	amountCents    Int
 	storageKey     String
 	status         ProofStatus @default(PENDING)
 	rejectionReason String?
-	reviewedById   String?
+	reviewedById   String?     @db.Uuid
 	reviewedAt     DateTime?
 	createdAt      DateTime    @default(now())
 	updatedAt      DateTime    @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 	reviewedBy User?   @relation("ProofReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
 	@@index([invoiceId])
 	@@index([status])
+	@@index([deletedAt])
 }
 
 model Payout {
-	id             String       @id @default(cuid())
-	organizationId String
+	id             String       @id @default(uuid(7)) @db.Uuid
+	organizationId String       @db.Uuid
 	amountCents    Int
 	currency       String       @default("EUR")
 	status         PayoutStatus @default(PENDING)
@@ -469,18 +490,22 @@ model Payout {
 	ibanSuffix     String?
 	createdAt      DateTime     @default(now())
 	updatedAt      DateTime     @default(now()) @updatedAt
+	deletedAt      DateTime?
 
 	organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
 	@@index([organizationId, status])
+	@@index([deletedAt])
 }
 
+// Append-only: retenção/limpeza por jobs, nunca soft delete nem apagamento directo.
 model AuditLog {
-	id             String   @id @default(cuid())
-	actorUserId    String?
-	organizationId String?
+	id             String   @id @default(uuid(7)) @db.Uuid
+	actorUserId    String?  @db.Uuid
+	organizationId String?  @db.Uuid
 	action         String
 	targetType     String
+	// Polimórfico: ID de entidade ou identificador externo (não necessariamente UUID).
 	targetId       String
 	metadata       Json?
 	createdAt      DateTime @default(now())

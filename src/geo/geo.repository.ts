@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { generateUuidV7 } from '../common/ids.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface NearbyVehicle {
@@ -37,7 +38,8 @@ export class GeoRepository {
 					ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
 				) AS "distanceMeters"
 			FROM "Vehicle"
-			WHERE "location" IS NOT NULL
+			WHERE "deletedAt" IS NULL
+				AND "location" IS NOT NULL
 				AND ST_DWithin(
 					"location",
 					ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
@@ -54,7 +56,9 @@ export class GeoRepository {
 			SELECT v."id"
 			FROM "Vehicle" v
 			JOIN "Zone" z ON z."id" = ${zoneId}
-			WHERE v."location" IS NOT NULL
+			WHERE v."deletedAt" IS NULL
+				AND z."deletedAt" IS NULL
+				AND v."location" IS NOT NULL
 				AND z."boundary" IS NOT NULL
 				AND ST_Within(v."location"::geometry, z."boundary")
 		`;
@@ -74,7 +78,7 @@ export class GeoRepository {
 			)
 			INSERT INTO "Zone" ("id", "name", "slug", "city", "type", "boundary", "createdAt", "updatedAt")
 			SELECT
-				gen_random_uuid()::text,
+				${generateUuidV7()}::uuid,
 				${name},
 				${slug},
 				${city},

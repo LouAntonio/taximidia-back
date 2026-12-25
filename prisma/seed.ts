@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashPassword } from 'better-auth/crypto';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { generateUuidV7 } from '../src/common/ids.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
 if (!databaseUrl) {
@@ -24,7 +25,7 @@ async function upsertUser(
 		where: { email },
 		update: { name, role },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			email,
 			name,
 			emailVerified: true,
@@ -41,7 +42,7 @@ async function upsertUser(
 		},
 		update: { password },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			providerId: 'credential',
 			accountId: user.id,
 			userId: user.id,
@@ -99,7 +100,7 @@ async function main() {
 		where: { slug: 'anunciante-demo' },
 		update: { name: 'Anunciante Demo', type: 'ADVERTISER' },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			name: 'Anunciante Demo',
 			slug: 'anunciante-demo',
 			type: 'ADVERTISER',
@@ -110,7 +111,7 @@ async function main() {
 		where: { slug: 'cooperativa-lisboa' },
 		update: { name: 'Cooperativa Táxis Lisboa', type: 'FLEET_PARTNER' },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			name: 'Cooperativa Táxis Lisboa',
 			slug: 'cooperativa-lisboa',
 			type: 'FLEET_PARTNER',
@@ -126,7 +127,7 @@ async function main() {
 		},
 		update: { role: 'owner' },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			userId: advertiser.id,
 			organizationId: advertiserOrg.id,
 			role: 'owner',
@@ -142,7 +143,7 @@ async function main() {
 		},
 		update: { role: 'owner' },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			userId: fleetOwner.id,
 			organizationId: fleetOrg.id,
 			role: 'owner',
@@ -152,7 +153,7 @@ async function main() {
 	const zoneRows = await prisma.$queryRaw<Array<{ id: string }>>`
 		INSERT INTO "Zone" ("id", "name", "slug", "type", "city", "boundary", "createdAt", "updatedAt")
 		VALUES (
-			gen_random_uuid()::text,
+			${generateUuidV7()}::uuid,
 			'Centro de Lisboa',
 			'centro-lisboa',
 			'CITY'::"ZoneType",
@@ -170,7 +171,7 @@ async function main() {
 		where: { iccid: '8935010000000000001' },
 		update: { status: 'ASSIGNED', organizationId: fleetOrg.id },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			iccid: '8935010000000000001',
 			carrier: 'MEO',
 			status: 'ASSIGNED',
@@ -187,7 +188,7 @@ async function main() {
 			simCardId: simCard.id,
 		},
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			licensePlate: 'AA-00-AA',
 			status: 'ACTIVE',
 			organizationId: fleetOrg.id,
@@ -202,7 +203,7 @@ async function main() {
 		where: { vehicleId: vehicle.id },
 		update: { status: 'ONLINE', lastHeartbeatAt: new Date() },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			deviceCode: 'HUIDU-DEMO-001',
 			model: 'Huidu HD-D6',
 			status: 'ONLINE',
@@ -215,7 +216,7 @@ async function main() {
 		where: { storageKey: 'seed/creative-01.mp4' },
 		update: { status: 'PENDING_REVIEW' },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			organizationId: advertiserOrg.id,
 			name: 'Criativo Demo',
 			type: 'VIDEO',
@@ -236,7 +237,7 @@ async function main() {
 		},
 		update: { status: 'PENDING_REVIEW' },
 		create: {
-			id: crypto.randomUUID(),
+			id: generateUuidV7(),
 			organizationId: advertiserOrg.id,
 			name: 'Campanha Demo Lisboa',
 			status: 'PENDING_REVIEW',
