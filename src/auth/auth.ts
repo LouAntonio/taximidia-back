@@ -13,6 +13,7 @@ import {
 	isMemberRoleAllowedForOrganizationType,
 } from './access-control/index.js';
 import { sendMagicLinkEmail } from './magic-link-sender.js';
+import { generateUuidV7 } from '../common/ids.js';
 
 export function createAuth(
 	prisma: PrismaClient,
@@ -43,6 +44,12 @@ export function createAuth(
 						},
 					}
 				: undefined,
+		advanced: {
+			// Todos os IDs gerados pelo Better Auth são UUIDv7 (mesmo tipo das colunas @db.Uuid).
+			database: {
+				generateId: () => generateUuidV7(),
+			},
+		},
 		session: {
 			cookieCache: { enabled: false },
 		},
@@ -60,6 +67,12 @@ export function createAuth(
 					defaultValue: 'USER',
 					input: false,
 				},
+				deletedAt: {
+					type: 'date',
+					required: false,
+					input: false,
+					returned: false,
+				},
 			},
 		},
 		databaseHooks: {
@@ -68,6 +81,21 @@ export function createAuth(
 					before: async (user) => ({
 						data: { ...user, role: 'USER' as const },
 					}),
+				},
+			},
+			session: {
+				// Utilizadores soft-deleted não podem abrir nova sessão (nem fazer login).
+				create: {
+					before: async (session) => {
+						const user = await prisma.user.findUnique({
+							where: { id: session.userId },
+							select: { deletedAt: true },
+						});
+						if (user?.deletedAt) {
+							return false;
+						}
+						return { data: session };
+					},
 				},
 			},
 		},
