@@ -12,12 +12,14 @@ import {
 	staffGlobalRoles,
 	isMemberRoleAllowedForOrganizationType,
 } from './access-control/index.js';
-import { sendMagicLinkEmail } from './magic-link-sender.js';
+import { createHash } from 'node:crypto';
 import { generateUuidV7 } from '../common/ids.js';
+import type { NotificationsService } from '../notifications/notifications.service.js';
 
 export function createAuth(
 	prisma: PrismaClient,
 	config: ConfigService<Env, true>,
+	notifications?: Pick<NotificationsService, 'enqueueEmail'>,
 ) {
 	const googleClientId = config.get('GOOGLE_CLIENT_ID', { infer: true });
 	const googleClientSecret = config.get('GOOGLE_CLIENT_SECRET', {
@@ -166,17 +168,22 @@ export function createAuth(
 			}),
 			magicLink({
 				sendMagicLink: async ({ email, url }) => {
-					await sendMagicLinkEmail(
-						{
-							smtpHost: config.get('SMTP_HOST', { infer: true }),
-							smtpPort: config.get('SMTP_PORT', { infer: true }),
-							smtpUser: config.get('SMTP_USER', { infer: true }),
-							smtpPassword: config.get('SMTP_PASSWORD', {
-								infer: true,
-							}),
-							mailFrom: config.get('MAIL_FROM', { infer: true }),
-						},
-						{ email, url },
+					const subject = 'TaxiMidia — início de sessão';
+					const text = `Clique para iniciar sessão: ${url}`;
+					const html = `<p>Clique para iniciar sessão na plataforma TaxiMidia:</p><p><a href="${url}">Entrar</a></p>`;
+					if (notifications) {
+						const jobId = createHash('sha256')
+							.update(`${email}:${url}`)
+							.digest('hex')
+							.slice(0, 24);
+						await notifications.enqueueEmail(
+							{ to: email, subject, text, html },
+							`magic-link-${jobId}`,
+						);
+						return;
+					}
+					console.warn(
+						`[magic-link] Notificações não ligadas (CLI); link para ${email}: ${url}`,
 					);
 				},
 			}),
