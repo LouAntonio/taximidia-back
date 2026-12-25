@@ -1,10 +1,12 @@
 # Configuração de Ambiente
 
-Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `src/main.ts`, `src/app.module.ts`, `src/auth/auth.ts`, `src/auth/magic-link-sender.ts`.
+Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `Caddyfile`, `Dockerfile`, `src/main.ts`, `src/app.module.ts`, `src/auth/auth.ts`, `src/notifications/*`.
 
-## 1. Validação
+## 1. Validação e timezone
 
 `ConfigModule.forRoot({ isGlobal: true, validate: validateEnv })` em `src/app.module.ts` valida o ambiente ao arrancar com Zod (`envSchema` em `src/config/env.validation.ts`). Variáveis inválidas impedem o arranque com `Invalid environment variables: ...`.
+
+**Todo o projecto opera em `Africa/Luanda` (UTC+1, sem DST):** `TZ` é validado com `z.literal('Africa/Luanda').default('Africa/Luanda')`, definido nos scripts de `package.json`, em `src/main.ts`, no `Dockerfile`, em todos os serviços do `docker-compose.yml` (`TZ`/`PGTZ`) e no PostgreSQL (`ALTER DATABASE ... SET timezone TO 'Africa/Luanda'` na migration `20261225120000_luanda_timezone`). Os timestamps dos logs Pino são emitidos em ISO-8601 com offset `+01:00`.
 
 `auth.config.ts` (usado apenas pela CLI `auth generate`) lê o mesmo `Env` com valores de desenvolvimento por omissão para `BETTER_AUTH_SECRET` e `BETTER_AUTH_URL`.
 
@@ -13,31 +15,38 @@ Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `sr
 | Variável | Obrigatória | Valor por omissão | Uso |
 | :--- | :---: | :--- | :--- |
 | `PORT` | Não | `3000` | Porta HTTP em `src/main.ts` |
+| `TZ` | Não (validado) | `Africa/Luanda` | Timezone da API, scripts, contentores, Postgres e logs |
 | `POSTGRES_USER` | Não | `taximidia` | `docker-compose.yml` |
 | `POSTGRES_PASSWORD` | Não | `taximidia` | `docker-compose.yml` |
 | `POSTGRES_DB` | Não | `taximidia` | `docker-compose.yml` |
 | `DATABASE_URL` | **Sim** | — | URL `postgresql://` usada pelo `PrismaPg`, `prisma7.config.ts` e `auth.config.ts` |
+| `REDIS_URL` | Não | `redis://localhost:6379` | `ioredis` partilhado por BullMQ, rate limiting e health check |
 | `BETTER_AUTH_SECRET` | **Sim** (mín. 32 caracteres) | — | Segredo do Better Auth |
 | `BETTER_AUTH_URL` | **Sim** (URL) | — | `baseURL` do Better Auth |
 | `TRUSTED_ORIGINS` | Não | — | Lista separada por vírgulas; CORS em `src/main.ts` e `trustedOrigins` do Better Auth |
 | `GOOGLE_CLIENT_ID` | Não | — | Activa Google OAuth em `src/auth/auth.ts` (em conjunto com o secret) |
 | `GOOGLE_CLIENT_SECRET` | Não | — | Idem |
-| `SMTP_HOST` | Não | — | Se ausente, magic link é apenas registado no console |
-| `SMTP_PORT` | Não | `587` | Porta SMTP (465 ⇒ `secure: true`) |
-| `SMTP_USER` / `SMTP_PASSWORD` | Não | — | Autenticação SMTP |
-| `MAIL_FROM` | Não | `no-reply@taximidia.pt` | Remetente do magic link |
-| `OBSERVE_APP_KEY` | Não | `'YOUR_APP_KEY'` | Chave do NestJS Observe |
-| `OBSERVE_APP_SECRET` | Não | `'YOUR_APP_SECRET'` | Segredo do NestJS Observe |
+| `RESEND_API_KEY` | Não | — | Activa envio real via Resend; sem chave os e-mails são apenas logados em dev |
+| `MAIL_FROM` | Não | `no-reply@taximidia.pt` | Remetente dos e-mails transaccionais |
+| `CADDY_DOMAIN` | Não | `localhost` | Domínio servido pelo `Caddyfile` (TLS automático em produção) |
+| `OBSERVE_APP_KEY` | Não | — | Chave do NestJS Observe; sem ela não há telemetria |
+| `OBSERVE_APP_SECRET` | Não | — | Segredo do NestJS Observe |
 
 Copiar `.env.example` para `.env` e preencher `BETTER_AUTH_SECRET` (ex.: `openssl rand -base64 32`).
 
-## 3. Bloco planeado (SD DT)
+## 3. Serviços locais & proxy
 
-`.env.example` mantém comentadas as variáveis dos serviços previstos no [SD DT](./01-system-design.md) e ainda não implementados: `RESEND_API_KEY`, `MAPBOX_ACCESS_TOKEN`, `REDIS_URL`, `CLOUDFLARE_R2_*`, `BACKBLAZE_B2_*`, `MULTICAIXA_API_KEY`, `HEALTHCHECKS_IO_UUID`.
+`docker compose up -d` sobe `postgres` (PostGIS 17-3.5), `redis` (7-alpine com AOF), `api` (Dockerfile) e `caddy` (Caddyfile, porta 80/443). O `Caddyfile` encaminha para `taximidia-api:3000`, preserva `X-Request-Id`, usa `encode zstd gzip` e regista logs JSON.
 
-## 4. NestJS Observe
+`/health` (liveness), `/ready` (Postgres + Redis + filas BullMQ) e `/admin/queues` (Bull Board protegido por `ADMIN`) estão disponíveis no mesmo servidor.
 
-`ObserveModule.forRoot({ appKey, appSecret, serviceId: 'taximidia' })` está configurado em `src/app.module.ts`, e `NestFactory.create(AppModule, { instrument: ObserveInstrument })` em `src/main.ts`.
+## 4. Bloco planeado (SD DT)
+
+`.env.example` mantém comentadas as variáveis dos serviços previstos no [SD DT](./01-system-design.md) e ainda não implementados: `MAPBOX_ACCESS_TOKEN`, `CLOUDFLARE_R2_*`, `BACKBLAZE_B2_*`, `MULTICAIXA_API_KEY`, `HEALTHCHECKS_IO_UUID`.
+
+## 5. NestJS Observe
+
+`ObserveModule.forRoot({ appKey, appSecret, serviceId: 'taximidia', enabled: Boolean(OBSERVE_APP_KEY), http: { ignore: ['/health', '/ready'] } })` está configurado em `src/app.module.ts`, e `NestFactory.create(AppModule, { instrument: ObserveInstrument, bufferLogs: true })` em `src/main.ts`.
 
 Sem `OBSERVE_APP_KEY` definido (em `.env` ou no ambiente) a aplicação **não envia telemetria**. Para ligar:
 

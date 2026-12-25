@@ -127,7 +127,7 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
 - **Região:** Alemanha / União Europeia (EU) — sem taxa adicional de localização ($0).
 - **Regras operacionais:**
   - Taxa única de setup na 1.ª fatura mensal (~€5–€10, isenta em planos anuais).
-  - Proxy reverso Caddy/Traefik com SSL automático; bloquear portas 5432 (Postgres) e 6379 (Redis) na firewall externa; testar o restauro do Backblaze B2 mensalmente.
+  - Proxy reverso **Caddy** (`Caddyfile`, SSL automático via `CADDY_DOMAIN`); bloquear portas 5432 (Postgres) e 6379 (Redis) na firewall externa; testar o restauro do Backblaze B2 mensalmente.
 
 ### Tabela de Custos Mensais Estimados (em USD)
 
@@ -156,12 +156,14 @@ O que está **implementado neste repositório** face ao SD DT (alvo de arquitect
 
 | Área | Implementado hoje | Alvo SD DT |
 | :--- | :--- | :--- |
-| Base de dados | PostgreSQL + PostGIS `17-3.5` (`docker-compose.yml`), Prisma 7, migration inicial única com extensão PostGIS e triggers de sincronização de pontos | PostgreSQL 16 + PostGIS 3.4 |
-| IDs | UUIDv7 gerados no backend em todas as tabelas (`@default(uuid(7)) @db.Uuid` + `advanced.database.generateId` no Better Auth) | — |
+| Base de dados | PostgreSQL + PostGIS `17-3.5`, Prisma 7, migration inicial com PostGIS/triggers + migration de timezone `Africa/Luanda` (`ALTER DATABASE ... SET timezone`) | PostgreSQL 16 + PostGIS 3.4 |
+| IDs | UUIDv7 gerados no backend em todas as tabelas (`@default(uuid(7)) @db.Uuid` + `advanced.database.generateId` no Better Auth), incluindo `X-Request-Id` | — |
 | Soft delete | `deletedAt` em `User` + 9 entidades de domínio; `User` não abre sessão após apagamento | — |
-| Autenticação | Better Auth (email/password, Google OAuth, magic link via SMTP/Nodemailer, bearer, admin, organizations) com RBAC de dois níveis conforme o código | Resend para todos os e-mails |
+| Autenticação | Better Auth (email/password, Google OAuth, magic link enfileirado via Resend, bearer, admin, organizations) com RBAC de dois níveis conforme o código | Resend para todos os e-mails |
 | Geoespacial | `GeoRepository` com `ST_DWithin`, `ST_Within`, `ST_GeomFromGeoJSON` e índices GiST | Mapbox GL JS + `mapbox-gl-draw` no frontend |
-| Observabilidade | `@nestjs/observe` configurado em `src/app.module.ts`; `OBSERVE_APP_KEY`/`OBSERVE_APP_SECRET` opcionais | Pino com `X-Request-Id`, Bull Board, `/health` (@nestjs/terminus), `@nestjs/observe-browser` |
-| Mensageria, mídia, pagamentos, backups | Ainda não implementados | Redis/BullMQ, R2 + FFmpeg/Sharp, Multicaixa/PDFKit, WAL-G + B2 WORM + Healthchecks.io |
+| Observabilidade | `@nestjs/observe` (opcional), `nestjs-pino` JSON com `X-Request-Id` e timestamps de Luanda, `@nestjs/throttler` com storage Redis, Bull Board em `/admin/queues` (RBAC `ADMIN`), `/health` e `/ready` (`@nestjs/terminus` + Postgres/Redis/BullMQ) | `@nestjs/observe-browser` no frontend |
+| Mensageria | Redis (`ioredis`), `@nestjs/bullmq` com filas `media-transcode`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`; worker de e-mail via Resend; `@nestjs/schedule` | Workers de domínio (FFmpeg/Sharp, Huidu, limpeza) |
+| Infraestrutura | `Caddyfile`, `Dockerfile` (com `ffmpeg`) e `docker-compose.yml` (Postgres, Redis, API, Caddy); `TZ=Africa/Luanda` em scripts, contentores, Postgres e logs | Deploy na Contabo |
+| Mídia, pagamentos, backups | Ainda não implementados | R2 + FFmpeg/Sharp, Multicaixa/PDFKit, WAL-G + B2 WORM + Healthchecks.io |
 
 **Roles e organizações:** prevalecem sempre os valores do código — `GlobalRole` (`ADMIN`, `MODERATOR`, `FLEET_MANAGER`, `FINANCE`, `USER`), `OrganizationType` (`ADVERTISER`, `FLEET_PARTNER`) e `MemberRole` (`owner`, `admin`, `campaign_manager`, `billing_manager`, `viewer`, `fleet_supervisor`). Não existe `AGENCY`.

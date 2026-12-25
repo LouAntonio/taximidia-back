@@ -1,15 +1,15 @@
 # Autenticação & Controlo de Acesso (RBAC)
 
-Fonte: `src/auth/auth.ts`, `src/auth/access-control/*`, `prisma/schema.prisma`, `src/auth/magic-link-sender.ts`.
+Fonte: `src/auth/auth.ts`, `src/auth/auth.module.ts`, `src/auth/access-control/*`, `prisma/schema.prisma`, `src/notifications/*`, `src/queues/bull-board.middleware.ts`.
 
 > **Regra:** roles e tipos de organização seguem **o código**, não o SD DT. Não existe `AGENCY`.
 
 ## 1. Better Auth
 
-`createAuth(prisma, config)` em `src/auth/auth.ts` configura:
+`createAuth(prisma, config, notifications?)` em `src/auth/auth.ts` configura:
 
 - **Adapter:** `prismaAdapter(prisma, { provider: 'postgresql' })`.
-- **Autenticação:** email/password, Google OAuth (opcional, quando `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` estão definidos) e magic link via SMTP/Nodemailer (`sendMagicLinkEmail`; em dev sem `SMTP_HOST` apenas imprime o URL no console).
+- **Autenticação:** email/password, Google OAuth (opcional, quando `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` estão definidos) e magic link (`POST /api/auth/sign-in/magic-link`) enfileirado na fila `notifications` do BullMQ e enviado via `ResendService` (em dev sem `RESEND_API_KEY`, o URL é apenas registado nos logs).
 - **Plugins:** `bearer({ requireSignature: true })`, `admin(...)`, `organization(...)`, `magicLink(...)`.
 - **IDs:** `advanced.database.generateId: () => generateUuidV7()` — UUIDv7 em todas as tabelas do Better Auth.
 - **Sessões:** `cookieCache: { enabled: false }`. `databaseHooks.session.create.before` bloqueia a abertura de sessão quando `User.deletedAt` está preenchido.
@@ -58,6 +58,14 @@ Definido em `enum GlobalRole` e aplicado pelo plugin `admin` com `globalAc` / `g
 
 `beforeCreateOrganization` rejeita qualquer `organization.type` fora de `ADVERTISER` / `FLEET_PARTNER`.
 
-## 4. Testes
+## 4. Protecção do Bull Board
+
+`/admin/queues` usa um middleware Express (`bullBoardAuthMiddleware`) que resolve a sessão com `authService.api.getSession({ headers })` (cookie ou bearer do Better Auth) e exige `ADMIN` em `User.role`: `401` sem sessão, `403` com outro papel. Não usa basic auth.
+
+## 5. Rate limiting & cabeçalhos
+
+`RedisThrottlerGuard` (registado depois do `BetterAuthModule`) conta por `user.id` quando autenticado ou por IP anónimo, com contadores partilhados em Redis (`RedisThrottlerStorage`), limite por omissão de 100 pedidos / 60 s. `/health` e `/ready` usam `@SkipThrottle()`. `helmet()` protege os cabeçalhos HTTP e `app.enableCors()` usa `TRUSTED_ORIGINS`.
+
+## 6. Testes
 
 `src/auth/access-control/access-control.spec.ts` cobre as permissões globais e de organização, incluindo a matriz de compatibilidade.
