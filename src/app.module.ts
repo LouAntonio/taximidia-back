@@ -14,6 +14,7 @@ import { type Env, validateEnv } from './config/env.validation.js';
 import { GeoModule } from './geo/geo.module.js';
 import { HealthModule } from './health/health.module.js';
 import { createLoggerParams } from './logging/logger.config.js';
+import { MediaModule } from './media/media.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { QueuesModule } from './queues/queues.module.js';
@@ -50,6 +51,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		GeoModule,
 		ZonesModule,
 		FleetModule,
+		MediaModule,
 		BetterAuthModule,
 		QueuesModule,
 		// Depois do BetterAuthModule para o tracker ver request.user.

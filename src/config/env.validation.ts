@@ -14,6 +14,15 @@ export const envSchema = z.object({
 	GOOGLE_CLIENT_SECRET: z.string().optional(),
 	RESEND_API_KEY: z.string().optional(),
 	MAIL_FROM: z.string().default('no-reply@taximidia.ao'),
+	// Cloudflare R2 (S3-compatible); sem credenciais o módulo Media devolve 503.
+	R2_ACCOUNT_ID: z.string().optional(),
+	R2_ACCESS_KEY_ID: z.string().optional(),
+	R2_SECRET_ACCESS_KEY: z.string().optional(),
+	R2_RAW_BUCKET: z.string().default('raw-uploads'),
+	R2_READY_BUCKET: z.string().default('ready-media'),
+	R2_ENDPOINT: z.url().optional(),
+	R2_PUBLIC_BASE_URL: z.url().optional(),
+	R2_PRESIGN_EXPIRES_IN: z.coerce.number().int().positive().default(900),
 	OBSERVE_APP_KEY: z.string().optional(),
 	OBSERVE_APP_SECRET: z.string().optional(),
 });
