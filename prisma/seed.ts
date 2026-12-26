@@ -53,43 +53,77 @@ async function upsertUser(
 	return user;
 }
 
+async function upsertZone(
+	name: string,
+	slug: string,
+	colorHex: string,
+	dailyPriceCents: number,
+	envelope: [number, number, number, number],
+) {
+	const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+		INSERT INTO "Zone" (
+			"id", "name", "slug", "type", "city", "colorHex", "dailyPriceCents",
+			"boundary", "createdAt", "updatedAt"
+		)
+		VALUES (
+			${generateUuidV7()}::uuid,
+			${name},
+			${slug},
+			'CITY'::"ZoneType",
+			'Luanda',
+			${colorHex},
+			${dailyPriceCents},
+			ST_SetSRID(ST_MakeEnvelope(${envelope[0]}, ${envelope[1]}, ${envelope[2]}, ${envelope[3]}, 4326), 4326),
+			NOW(),
+			NOW()
+		)
+		ON CONFLICT ("slug") DO UPDATE
+			SET "name" = EXCLUDED."name",
+				"colorHex" = EXCLUDED."colorHex",
+				"dailyPriceCents" = EXCLUDED."dailyPriceCents",
+				"boundary" = EXCLUDED."boundary"
+		RETURNING "id"
+	`;
+	return rows[0]?.id;
+}
+
 async function main() {
 	const passwordHash = await hashPassword(DEV_PASSWORD);
 
 	const [admin, moderator, fleetManager, finance, advertiser, fleetOwner] =
 		await Promise.all([
 			upsertUser(
-				'admin@taximidia.pt',
+				'admin@taximidia.ao',
 				'Admin TaxiMidia',
 				'ADMIN',
 				passwordHash,
 			),
 			upsertUser(
-				'moderador@taximidia.pt',
+				'moderador@taximidia.ao',
 				'Moderador',
 				'MODERATOR',
 				passwordHash,
 			),
 			upsertUser(
-				'frota@taximidia.pt',
+				'frota@taximidia.ao',
 				'Gestor de Frota',
 				'FLEET_MANAGER',
 				passwordHash,
 			),
 			upsertUser(
-				'financas@taximidia.pt',
+				'financas@taximidia.ao',
 				'Finanças',
 				'FINANCE',
 				passwordHash,
 			),
 			upsertUser(
-				'anunciante@exemplo.pt',
+				'anunciante@exemplo.ao',
 				'Anunciante Demo',
 				'USER',
 				passwordHash,
 			),
 			upsertUser(
-				'cooperativa@exemplo.pt',
+				'cooperativa@exemplo.ao',
 				'Cooperativa Demo',
 				'USER',
 				passwordHash,
@@ -108,12 +142,12 @@ async function main() {
 	});
 
 	const fleetOrg = await prisma.organization.upsert({
-		where: { slug: 'cooperativa-lisboa' },
-		update: { name: 'Cooperativa Táxis Lisboa', type: 'FLEET_PARTNER' },
+		where: { slug: 'cooperativa-luanda' },
+		update: { name: 'Cooperativa Táxis Luanda', type: 'FLEET_PARTNER' },
 		create: {
 			id: generateUuidV7(),
-			name: 'Cooperativa Táxis Lisboa',
-			slug: 'cooperativa-lisboa',
+			name: 'Cooperativa Táxis Luanda',
+			slug: 'cooperativa-luanda',
 			type: 'FLEET_PARTNER',
 		},
 	});
@@ -150,54 +184,73 @@ async function main() {
 		},
 	});
 
-	const zoneRows = await prisma.$queryRaw<Array<{ id: string }>>`
-		INSERT INTO "Zone" ("id", "name", "slug", "type", "city", "boundary", "createdAt", "updatedAt")
-		VALUES (
-			${generateUuidV7()}::uuid,
-			'Centro de Lisboa',
-			'centro-lisboa',
-			'CITY'::"ZoneType",
-			'Lisboa',
-			ST_SetSRID(ST_MakeEnvelope(-9.16, 38.70, -9.12, 38.73, 4326), 4326),
-			NOW(),
-			NOW()
-		)
-		ON CONFLICT ("slug") DO UPDATE SET "name" = EXCLUDED."name"
-		RETURNING "id"
-	`;
-	const zoneId = zoneRows[0]?.id;
+	const baixaZoneId = await upsertZone(
+		'Baixa de Luanda',
+		'baixa-de-luanda',
+		'#1B7F9E',
+		450000,
+		[13.21, -8.86, 13.26, -8.82],
+	);
+	const talatonaZoneId = await upsertZone(
+		'Talatona',
+		'talatona',
+		'#E67E22',
+		350000,
+		[13.13, -8.95, 13.2, -8.89],
+	);
 
 	const simCard = await prisma.simCard.upsert({
 		where: { iccid: '8935010000000000001' },
-		update: { status: 'ASSIGNED', organizationId: fleetOrg.id },
+		update: {
+			status: 'ASSIGNED',
+			organizationId: fleetOrg.id,
+			carrier: 'Unitel',
+		},
 		create: {
 			id: generateUuidV7(),
 			iccid: '8935010000000000001',
-			carrier: 'MEO',
+			carrier: 'Unitel',
 			status: 'ASSIGNED',
 			organizationId: fleetOrg.id,
 		},
 	});
 
 	const vehicle = await prisma.vehicle.upsert({
-		where: { licensePlate: 'AA-00-AA' },
+		where: { licensePlate: 'LD-00-AA' },
 		update: {
-			latitude: 38.7223,
-			longitude: -9.1393,
+			latitude: -8.8383,
+			longitude: 13.2344,
 			organizationId: fleetOrg.id,
 			simCardId: simCard.id,
 		},
 		create: {
 			id: generateUuidV7(),
-			licensePlate: 'AA-00-AA',
+			licensePlate: 'LD-00-AA',
 			status: 'ACTIVE',
 			organizationId: fleetOrg.id,
 			simCardId: simCard.id,
-			latitude: 38.7223,
-			longitude: -9.1393,
+			latitude: -8.8383,
+			longitude: 13.2344,
 			lastSeenAt: new Date(),
 		},
 	});
+
+	if (baixaZoneId) {
+		await prisma.vehicleZone.upsert({
+			where: {
+				vehicleId_zoneId: {
+					vehicleId: vehicle.id,
+					zoneId: baixaZoneId,
+				},
+			},
+			update: { isPrimary: true },
+			create: {
+				vehicleId: vehicle.id,
+				zoneId: baixaZoneId,
+				isPrimary: true,
+			},
+		});
+	}
 
 	await prisma.screen.upsert({
 		where: { vehicleId: vehicle.id },
@@ -205,7 +258,7 @@ async function main() {
 		create: {
 			id: generateUuidV7(),
 			deviceCode: 'HUIDU-DEMO-001',
-			model: 'Huidu HD-D6',
+			model: 'Huidu HD-D16',
 			status: 'ONLINE',
 			vehicleId: vehicle.id,
 			lastHeartbeatAt: new Date(),
@@ -218,10 +271,18 @@ async function main() {
 		create: {
 			id: generateUuidV7(),
 			organizationId: advertiserOrg.id,
-			name: 'Criativo Demo',
+			name: 'Criativo Demo Luanda',
 			type: 'VIDEO',
 			mimeType: 'video/mp4',
 			storageKey: 'seed/creative-01.mp4',
+			rawStorageKey: 'raw-uploads/seed/creative-01.mp4',
+			readyStorageKey: 'ready-media/seed/creative-01.mp4',
+			thumbnailKey: 'ready-media/seed/creative-01.jpg',
+			fileMd5: 'd41d8cd98f00b204e9800998ecf8427e',
+			fileSizeBytes: 2_000_000,
+			width: 240,
+			height: 80,
+			processingStatus: 'READY',
 			durationSeconds: 15,
 			status: 'PENDING_REVIEW',
 			createdById: advertiser.id,
@@ -232,21 +293,30 @@ async function main() {
 		where: {
 			organizationId_name: {
 				organizationId: advertiserOrg.id,
-				name: 'Campanha Demo Lisboa',
+				name: 'Campanha Demo Luanda',
 			},
 		},
 		update: { status: 'PENDING_REVIEW' },
 		create: {
 			id: generateUuidV7(),
 			organizationId: advertiserOrg.id,
-			name: 'Campanha Demo Lisboa',
+			name: 'Campanha Demo Luanda',
 			status: 'PENDING_REVIEW',
 			startAt: new Date(),
 			endAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-			budgetCents: 150000,
+			budgetCents: 15_000_000,
+			currency: 'AOA',
+			allowedDays: [0, 1, 2, 3, 4, 5, 6],
+			timeWindows: [{ start: '07:00', end: '22:00' }],
+			slotDurationSec: 30,
 			createdById: advertiser.id,
 			creatives: { create: [{ creativeId: creative.id }] },
-			...(zoneId ? { zones: { create: [{ zoneId }] } } : {}),
+			...(baixaZoneId
+				? { zones: { create: [{ zoneId: baixaZoneId }] } }
+				: {}),
+			...(talatonaZoneId
+				? { zones: { create: [{ zoneId: talatonaZoneId }] } }
+				: {}),
 		},
 	});
 
@@ -258,6 +328,7 @@ async function main() {
 			finance.email,
 		],
 		organizations: [advertiserOrg.slug, fleetOrg.slug],
+		zones: ['baixa-de-luanda', 'talatona'],
 		password: DEV_PASSWORD,
 	});
 }

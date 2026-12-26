@@ -13,7 +13,7 @@ export const envSchema = z.object({
 	GOOGLE_CLIENT_ID: z.string().optional(),
 	GOOGLE_CLIENT_SECRET: z.string().optional(),
 	RESEND_API_KEY: z.string().optional(),
-	MAIL_FROM: z.string().default('no-reply@taximidia.pt'),
+	MAIL_FROM: z.string().default('no-reply@taximidia.ao'),
 	OBSERVE_APP_KEY: z.string().optional(),
 	OBSERVE_APP_SECRET: z.string().optional(),
 });

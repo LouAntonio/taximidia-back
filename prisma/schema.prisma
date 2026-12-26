@@ -106,6 +106,40 @@ enum PayoutStatus {
 	CANCELLED
 }
 
+enum CreativeProcessingStatus {
+	UPLOADING
+	PROCESSING
+	READY
+	FAILED
+}
+
+enum CampaignVehicleSyncStatus {
+	PENDING
+	SYNCED
+	FAILED
+	STALE
+}
+
+enum PaymentMethod {
+	MCX_EXPRESS
+	IBAN_TRANSFER
+}
+
+enum PaymentStatus {
+	PENDING
+	CONFIRMED
+	FAILED
+	REFUNDED
+}
+
+enum NotificationType {
+	CAMPAIGN_REVIEW
+	CREATIVE_REVIEW
+	PAYMENT
+	FLEET_ALERT
+	SYSTEM
+}
+
 // ---------------------------------------------------------------------------
 // Better Auth core + plugins (admin, organization, magic-link, bearer)
 // Todos os IDs são UUIDv7 gerados no backend (Prisma Client / Better Auth).
@@ -135,6 +169,7 @@ model User {
 	reviewedCampaigns  Campaign[]      @relation("CampaignReviewer")
 	reviewedPaymentProofs PaymentProof[] @relation("ProofReviewer")
 	auditLogs          AuditLog[]
+	notifications      Notification[]
 
 	@@index([deletedAt])
 }
@@ -207,6 +242,8 @@ model Organization {
 	invoices    Invoice[]
 	payouts     Payout[]
 	auditLogs   AuditLog[]
+	payments    Payment[]
+	notifications Notification[]
 }
 
 model Member {
@@ -267,6 +304,11 @@ model Vehicle {
 	screen       Screen?
 	positions    GpsPosition[]
 	impressions  ImpressionEvent[]
+	zones        VehicleZone[]
+	campaignVehicles CampaignVehicle[]
+	syncLogs     DeviceSyncLog[]
+	screenshots  ProofScreenshot[]
+	dailyMetrics VehicleDailyMetric[]
 
 	@@index([organizationId])
 	@@index([status])
@@ -299,35 +341,54 @@ model Screen {
 	model          String?
 	firmware       String?
 	status         ScreenStatus @default(OFFLINE)
-	vehicleId      String       @unique @db.Uuid
+	vehicleId      String?      @unique @db.Uuid
 	lastHeartbeatAt DateTime?
 	createdAt      DateTime     @default(now())
 	updatedAt      DateTime     @default(now()) @updatedAt
 	deletedAt      DateTime?
 
-	vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+	vehicle Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+	campaignVehicles CampaignVehicle[]
 
 	@@index([status])
 	@@index([deletedAt])
 }
 
 model Zone {
-	id        String   @id @default(uuid(7)) @db.Uuid
-	name      String
-	slug      String   @unique
-	type      ZoneType @default(CUSTOM)
-	city      String
+	id              String   @id @default(uuid(7)) @db.Uuid
+	name            String
+	slug            String   @unique
+	type            ZoneType @default(CUSTOM)
+	city            String   @default("Luanda")
+	colorHex        String?
+	dailyPriceCents Int?
 	// Polígono 4326 preenchido via repositório geoespacial (SQL parametrizado).
-	boundary  Unsupported("geometry(Polygon, 4326)")?
-	createdAt DateTime @default(now())
-	updatedAt DateTime @default(now()) @updatedAt
-	deletedAt DateTime?
+	boundary        Unsupported("geometry(Polygon, 4326)")?
+	// Sincronizado por trigger a partir de boundary para entrega rápida ao Mapbox.
+	geojson         Json?
+	createdAt       DateTime @default(now())
+	updatedAt       DateTime @default(now()) @updatedAt
+	deletedAt       DateTime?
 
 	campaigns CampaignZone[]
+	vehicles  VehicleZone[]
 
 	@@index([city])
 	@@index([deletedAt])
 	@@index([boundary], type: Gist, map: "zone_boundary_gist")
+}
+
+model VehicleZone {
+	vehicleId  String   @db.Uuid
+	zoneId     String   @db.Uuid
+	isPrimary  Boolean  @default(false)
+	assignedAt DateTime @default(now())
+
+	vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+	zone    Zone    @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+	@@id([vehicleId, zoneId])
+	@@index([zoneId])
 }
 
 model GpsPosition {
@@ -345,21 +406,31 @@ model GpsPosition {
 }
 
 model Creative {
-	id             String         @id @default(uuid(7)) @db.Uuid
-	organizationId String         @db.Uuid
-	name           String
-	type           CreativeType
-	mimeType       String
-	storageKey     String         @unique
-	durationSeconds Int
-	status         CreativeStatus @default(DRAFT)
-	rejectionReason String?
-	createdById    String?        @db.Uuid
-	reviewedById   String?        @db.Uuid
-	reviewedAt     DateTime?
-	createdAt      DateTime       @default(now())
-	updatedAt      DateTime       @default(now()) @updatedAt
-	deletedAt      DateTime?
+	id               String                   @id @default(uuid(7)) @db.Uuid
+	organizationId   String                   @db.Uuid
+	name             String
+	type             CreativeType
+	mimeType         String
+	storageKey       String                   @unique
+	rawStorageKey    String?
+	readyStorageKey  String?
+	thumbnailKey     String?
+	fileMd5          String?
+	fileSizeBytes    Int?
+	width            Int                      @default(240)
+	height           Int                      @default(80)
+	cropConfigJson   Json?
+	processingStatus CreativeProcessingStatus @default(UPLOADING)
+	processingError  String?
+	durationSeconds  Int
+	status           CreativeStatus           @default(DRAFT)
+	rejectionReason  String?
+	createdById      String?                  @db.Uuid
+	reviewedById     String?                  @db.Uuid
+	reviewedAt       DateTime?
+	createdAt        DateTime                 @default(now())
+	updatedAt        DateTime                 @default(now()) @updatedAt
+	deletedAt        DateTime?
 
 	organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 	createdBy    User?               @relation("CreativeCreator", fields: [createdById], references: [id], onDelete: SetNull)
@@ -367,6 +438,9 @@ model Creative {
 	campaigns    CampaignCreative[]
 
 	@@index([organizationId, status])
+	@@index([fileMd5, processingStatus])
+	@@index([readyStorageKey])
+	@@index([processingStatus])
 	@@index([deletedAt])
 }
 
@@ -378,7 +452,11 @@ model Campaign {
 	startAt         DateTime
 	endAt           DateTime
 	budgetCents     Int
-	currency        String         @default("EUR")
+	currency        String         @default("AOA")
+	// Regras offline da Huidu: dias permitidos (0=Dom..6=Sáb) e janelas HH:MM.
+	allowedDays     Json?
+	timeWindows     Json?
+	slotDurationSec Int            @default(30)
 	rejectionReason String?
 	createdById     String?        @db.Uuid
 	reviewedById    String?        @db.Uuid
@@ -392,13 +470,37 @@ model Campaign {
 	reviewedBy   User?              @relation("CampaignReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 	zones        CampaignZone[]
 	creatives    CampaignCreative[]
+	vehicles     CampaignVehicle[]
 	impressions  ImpressionEvent[]
 	invoices     Invoice[]
+	screenshots  ProofScreenshot[]
+	syncLogs     DeviceSyncLog[]
 
 	@@unique([organizationId, name])
 	@@index([organizationId, status])
 	@@index([startAt, endAt])
 	@@index([deletedAt])
+}
+
+model CampaignVehicle {
+	campaignId        String                    @db.Uuid
+	vehicleId         String                    @db.Uuid
+	screenId          String?                   @db.Uuid
+	huiduProgramUuid  String?
+	syncStatus        CampaignVehicleSyncStatus @default(PENDING)
+	lastSyncAttemptAt DateTime?
+	syncedAt          DateTime?
+	lastError         String?
+	createdAt         DateTime                  @default(now())
+	updatedAt         DateTime                  @default(now()) @updatedAt
+
+	campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+	vehicle  Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+	screen   Screen?  @relation(fields: [screenId], references: [id], onDelete: SetNull)
+
+	@@id([campaignId, vehicleId])
+	@@index([syncStatus])
+	@@index([vehicleId])
 }
 
 model CampaignZone {
@@ -442,8 +544,9 @@ model Invoice {
 	campaignId     String?       @db.Uuid
 	number         String        @unique
 	amountCents    Int
-	currency       String        @default("EUR")
+	currency       String        @default("AOA")
 	status         InvoiceStatus @default(PENDING)
+	pdfUrl         String?
 	dueAt          DateTime?
 	createdAt      DateTime      @default(now())
 	updatedAt      DateTime      @default(now()) @updatedAt
@@ -452,9 +555,35 @@ model Invoice {
 	organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 	campaign     Campaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
 	proofs       PaymentProof[]
+	payments     Payment[]
 
 	@@index([organizationId, status])
 	@@index([deletedAt])
+}
+
+model Payment {
+	id             String        @id @default(uuid(7)) @db.Uuid
+	invoiceId      String        @db.Uuid
+	organizationId String        @db.Uuid
+	method         PaymentMethod
+	amountCents    Int
+	currency       String        @default("AOA")
+	status         PaymentStatus @default(PENDING)
+	// Multicaixa / MCX Express (AppyPay / Proxypay)
+	mcxEntity      String?
+	mcxReference   String?
+	gatewayTxId    String?       @unique
+	gatewayPayload Json?
+	paidAt         DateTime?
+	createdAt      DateTime      @default(now())
+	updatedAt      DateTime      @default(now()) @updatedAt
+
+	invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+	organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+	@@unique([mcxEntity, mcxReference])
+	@@index([invoiceId])
+	@@index([status])
 }
 
 model PaymentProof {
@@ -483,7 +612,7 @@ model Payout {
 	id             String       @id @default(uuid(7)) @db.Uuid
 	organizationId String       @db.Uuid
 	amountCents    Int
-	currency       String       @default("EUR")
+	currency       String       @default("AOA")
 	status         PayoutStatus @default(PENDING)
 	periodStart    DateTime
 	periodEnd      DateTime
@@ -515,4 +644,78 @@ model AuditLog {
 
 	@@index([organizationId, createdAt])
 	@@index([actorUserId, createdAt])
+}
+
+// Append-only: histórico de comandos enviados ao Huidu Gateway.
+model DeviceSyncLog {
+	id            String    @id @default(uuid(7)) @db.Uuid
+	correlationId String
+	vehicleId     String?   @db.Uuid
+	campaignId    String?   @db.Uuid
+	action        String
+	fileMd5       String?
+	httpStatus    Int?
+	durationMs    Int?
+	requestJson   Json?
+	responseJson  Json?
+	createdAt     DateTime  @default(now())
+
+	vehicle  Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+	campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+	@@index([correlationId])
+	@@index([vehicleId, createdAt])
+	@@index([campaignId, createdAt])
+}
+
+// Append-only: capturas /api/screenshot guardadas no R2 como Proof-of-Play.
+model ProofScreenshot {
+	id            String    @id @default(uuid(7)) @db.Uuid
+	vehicleId     String    @db.Uuid
+	campaignId    String?   @db.Uuid
+	correlationId String?
+	storageKey    String    @unique
+	capturedAt    DateTime  @default(now())
+	createdAt     DateTime  @default(now())
+
+	vehicle  Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+	campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+	@@index([vehicleId, capturedAt])
+	@@index([campaignId, capturedAt])
+}
+
+// Append-only: consolidação diária de online/ecrã ativo por viatura.
+model VehicleDailyMetric {
+	id                  String   @id @default(uuid(7)) @db.Uuid
+	vehicleId           String   @db.Uuid
+	day                 DateTime @db.Date
+	onlineMinutes       Int      @default(0)
+	activeScreenMinutes Int      @default(0)
+	impressionsCount    Int      @default(0)
+	createdAt           DateTime @default(now())
+	updatedAt           DateTime @default(now()) @updatedAt
+
+	vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+	@@unique([vehicleId, day])
+	@@index([day])
+}
+
+model Notification {
+	id             String           @id @default(uuid(7)) @db.Uuid
+	userId         String?          @db.Uuid
+	organizationId String?          @db.Uuid
+	type           NotificationType
+	title          String
+	body           String
+	link           String?
+	readAt         DateTime?
+	createdAt      DateTime         @default(now())
+
+	user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+	organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+	@@index([userId, readAt])
+	@@index([organizationId, createdAt])
 }

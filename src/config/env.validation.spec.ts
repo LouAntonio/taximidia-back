@@ -14,7 +14,7 @@ describe('validateEnv', () => {
 		expect(env.REDIS_URL).toBe('redis://:taximidia@localhost:6379');
 		expect(env.REDIS_PASSWORD).toBe('taximidia');
 		expect(env.RESEND_API_KEY).toBeUndefined();
-		expect(env.MAIL_FROM).toBe('no-reply@taximidia.pt');
+		expect(env.MAIL_FROM).toBe('no-reply@taximidia.ao');
 	});
 
 	it('rejeita timezone diferente de Africa/Luanda', () => {
