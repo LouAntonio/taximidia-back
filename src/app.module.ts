@@ -13,11 +13,11 @@ import { FleetModule } from './fleet/fleet.module.js';
 import { type Env, validateEnv } from './config/env.validation.js';
 import { GeoModule } from './geo/geo.module.js';
 import { HealthModule } from './health/health.module.js';
+import { RedisModule } from './redis/redis.module.js';
 import { createLoggerParams } from './logging/logger.config.js';
 import { MediaModule } from './media/media.module.js';
-import { PrismaModule } from './prisma/prisma.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
-import { RedisModule } from './redis/redis.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -38,7 +38,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 			enabled: Boolean(process.env.OBSERVE_APP_KEY),
 			http: { ignore: ['/health', '/ready'] },
 		}),
-		LoggerModule.forRoot(createLoggerParams()),
+		// Logging: nível + props de contexto + redaction.
+		// O pino-http level/props vêm de createLoggerParams().
+		LoggerModule.forRoot({
+			pinoHttp: createLoggerParams().pinoHttp,
+		}),
 		BullModule.forRootAsync({
 			inject: [ConfigService],
 			useFactory: (config: ConfigService<Env, true>) => ({
