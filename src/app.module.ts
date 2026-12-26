@@ -1,22 +1,25 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AuditModule } from './audit/audit.module.js';
 import { BetterAuthModule } from './auth/auth.module.js';
 import { CommonModule } from './common/common.module.js';
-import { validateEnv } from './config/env.validation.js';
+import { FleetModule } from './fleet/fleet.module.js';
+import { type Env, validateEnv } from './config/env.validation.js';
 import { GeoModule } from './geo/geo.module.js';
 import { HealthModule } from './health/health.module.js';
 import { createLoggerParams } from './logging/logger.config.js';
+import { MediaModule } from './media/media.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
-import { REDIS } from './redis/redis.constants.js';
 import { RedisModule } from './redis/redis.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
+import { ZonesModule } from './zones/zones.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -35,17 +38,20 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		}),
 		LoggerModule.forRoot(createLoggerParams()),
 		BullModule.forRootAsync({
-			imports: [RedisModule],
-			inject: [REDIS],
-			useFactory: (redis: import('ioredis').default) => ({
-				connection: redis,
+			inject: [ConfigService],
+			useFactory: (config: ConfigService<Env, true>) => ({
+				connection: { url: config.get('REDIS_URL', { infer: true }) },
 			}),
 		}),
 		RedisModule,
 		PrismaModule,
 		ScheduleModule.forRoot(),
 		CommonModule,
+		AuditModule,
 		GeoModule,
+		ZonesModule,
+		FleetModule,
+		MediaModule,
 		BetterAuthModule,
 		QueuesModule,
 		// Depois do BetterAuthModule para o tracker ver request.user.

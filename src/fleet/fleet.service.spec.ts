@@ -1,0 +1,206 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { UserSession } from '@thallesp/nestjs-better-auth';
+import { AuditService } from '../audit/audit.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { FleetService } from './fleet.service.js';
+
+const VEHICLE_ID = '019a0000-0000-7000-8000-000000000010';
+const SCREEN_ID = '019a0000-0000-7000-8000-000000000011';
+const SIM_ID = '019a0000-0000-7000-8000-000000000012';
+
+type MockModel = Record<string, jest.Mock>;
+interface MockPrisma {
+	$transaction: jest.Mock;
+	[key: string]: jest.Mock | MockModel;
+}
+
+describe('FleetService', () => {
+	let service: FleetService;
+	let prisma: MockPrisma;
+	let audit: Record<string, jest.Mock>;
+
+	const model = (name: string): MockModel => prisma[name] as MockModel;
+
+	beforeEach(() => {
+		audit = { record: jest.fn().mockResolvedValue(undefined) };
+		prisma = {
+			vehicle: {
+				findMany: jest.fn().mockResolvedValue([]),
+				findFirst: jest.fn().mockResolvedValue({
+					id: VEHICLE_ID,
+					licensePlate: 'LD-00-AA',
+					organizationId: 'org-1',
+					screen: { id: SCREEN_ID, deviceCode: 'HUIDU-DEMO-001' },
+				}),
+				update: jest.fn().mockResolvedValue({ id: VEHICLE_ID }),
+				updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+				create: jest.fn().mockResolvedValue({
+					id: VEHICLE_ID,
+					licensePlate: 'LD-00-AA',
+				}),
+				count: jest.fn().mockResolvedValue(0),
+			},
+			simCard: {
+				findMany: jest.fn().mockResolvedValue([]),
+				findFirst: jest.fn().mockResolvedValue({
+					id: SIM_ID,
+					iccid: '8935010000000000001',
+					organizationId: 'org-1',
+				}),
+				update: jest.fn().mockResolvedValue({ id: SIM_ID }),
+				create: jest.fn().mockResolvedValue({ id: SIM_ID }),
+			},
+			screen: {
+				findMany: jest.fn().mockResolvedValue([]),
+				findFirst: jest.fn().mockResolvedValue({
+					id: SCREEN_ID,
+					deviceCode: 'HUIDU-DEMO-001',
+					vehicleId: VEHICLE_ID,
+				}),
+				update: jest.fn().mockResolvedValue({ id: SCREEN_ID }),
+				updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+				create: jest.fn().mockResolvedValue({ id: SCREEN_ID }),
+			},
+			zone: { count: jest.fn().mockResolvedValue(0) },
+			organization: {
+				findUnique: jest.fn().mockResolvedValue({ id: 'org-1' }),
+			},
+			vehicleZone: { deleteMany: jest.fn(), createMany: jest.fn() },
+			gpsPosition: { create: jest.fn() },
+			$transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+				fn({
+					vehicleZone: {
+						deleteMany: jest.fn(),
+						createMany: jest.fn(),
+					},
+					vehicle: {
+						create: jest.fn().mockResolvedValue({ id: VEHICLE_ID }),
+						update: jest.fn(),
+					},
+					screen: { updateMany: jest.fn() },
+					simCard: { update: jest.fn() },
+					gpsPosition: { create: jest.fn() },
+					zone: { count: jest.fn().mockResolvedValue(0) },
+				}),
+			),
+		};
+
+		service = new FleetService(
+			prisma as unknown as PrismaService,
+			audit as unknown as AuditService,
+		);
+	});
+
+	it('scope os resultados à organização activa para utilizadores não-staff', async () => {
+		await service.findAllVehicles({
+			user: { id: 'u1', role: 'USER' },
+			session: { activeOrganizationId: 'org-1' },
+		} as unknown as UserSession);
+		expect(model('vehicle').findMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({
+					organizationId: { in: ['org-1'] },
+				}),
+			}),
+		);
+	});
+
+	it('soft-delete de viatura liberta placa, SIM e deviceCode do ecrã', async () => {
+		const tx = {
+			vehicleZone: { deleteMany: jest.fn() },
+			screen: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+			vehicle: { update: jest.fn().mockResolvedValue({}) },
+		};
+		prisma.$transaction.mockImplementation(
+			async (fn: (value: unknown) => unknown) => fn(tx),
+		);
+
+		await service.softDeleteVehicle(VEHICLE_ID, 'actor-1');
+
+		expect(tx.vehicleZone.deleteMany).toHaveBeenCalledWith({
+			where: { vehicleId: VEHICLE_ID },
+		});
+		expect(tx.screen.updateMany).toHaveBeenCalledWith({
+			where: { vehicleId: VEHICLE_ID },
+			data: {
+				vehicleId: null,
+				deviceCode: { set: `pending-delete:${VEHICLE_ID}` },
+			},
+		});
+		expect(tx.screen.updateMany).toHaveBeenCalledWith({
+			where: { deviceCode: `pending-delete:${VEHICLE_ID}` },
+			data: {
+				deviceCode: `HUIDU-DEMO-001:deleted:${VEHICLE_ID}`,
+			},
+		});
+		expect(tx.vehicle.update).toHaveBeenCalledWith({
+			where: { id: VEHICLE_ID },
+			data: expect.objectContaining({
+				licensePlate: `LD-00-AA:deleted:${VEHICLE_ID}`,
+				simCardId: null,
+				deletedAt: expect.any(Date),
+			}),
+		});
+		expect(audit.record).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'vehicle.softDelete' }),
+		);
+	});
+
+	it('soft-delete de SIM liberta ICCID e desassocia viaturas', async () => {
+		const tx = {
+			vehicle: { updateMany: jest.fn() },
+			simCard: { update: jest.fn() },
+		};
+		prisma.$transaction.mockImplementation(
+			async (fn: (value: unknown) => unknown) => fn(tx),
+		);
+
+		await service.softDeleteSimCard(SIM_ID, 'actor-1');
+
+		expect(tx.vehicle.updateMany).toHaveBeenCalledWith({
+			where: { simCardId: SIM_ID },
+			data: { simCardId: null },
+		});
+		expect(tx.simCard.update).toHaveBeenCalledWith({
+			where: { id: SIM_ID },
+			data: expect.objectContaining({
+				iccid: `8935010000000000001:deleted:${SIM_ID}`,
+			}),
+		});
+	});
+
+	it('soft-delete de ecrã liberta deviceCode e vehicleId', async () => {
+		await service.softDeleteScreen(SCREEN_ID, 'actor-1');
+		expect(model('screen').update).toHaveBeenCalledWith({
+			where: { id: SCREEN_ID },
+			data: expect.objectContaining({
+				deviceCode: `HUIDU-DEMO-001:deleted:${SCREEN_ID}`,
+				vehicleId: null,
+			}),
+		});
+	});
+
+	it('impede associar dois ecrãs à mesma viatura', async () => {
+		model('vehicle').findFirst.mockResolvedValue({
+			id: VEHICLE_ID,
+			screen: { id: SCREEN_ID },
+		});
+		await expect(
+			service.createScreen(
+				{
+					deviceCode: 'HUIDU-DEMO-002',
+					vehicleId: VEHICLE_ID,
+					status: 'OFFLINE',
+				},
+				'actor-1',
+			),
+		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('falha ao actualizar viatura inexistente', async () => {
+		model('vehicle').findFirst.mockResolvedValue(null);
+		await expect(
+			service.updateVehicle(VEHICLE_ID, { status: 'ACTIVE' }, 'actor-1'),
+		).rejects.toBeInstanceOf(NotFoundException);
+	});
+});

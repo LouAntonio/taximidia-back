@@ -29,8 +29,8 @@ O helper único é `generateUuidV7()` em `src/common/ids.ts` (baseado em `uuid`,
 | `PaymentProof` | Sim | Comprovativos rejeitados/retirados |
 | `Payout` | Sim | Repasses históricos |
 | `Session`, `Account`, `Verification`, `Organization`, `Member`, `Invitation` | Não | Geridos pelo Better Auth, que não filtra `deletedAt` |
-| `GpsPosition`, `ImpressionEvent`, `AuditLog` | Não | Append-only; retenção/expurgo por jobs de limpeza |
-| `CampaignZone`, `CampaignCreative` | Não | Tabelas de junção sem identidade própria |
+| `GpsPosition`, `ImpressionEvent`, `AuditLog`, `DeviceSyncLog`, `ProofScreenshot`, `VehicleDailyMetric`, `Notification` | Não | Append-only / estado gerido por jobs; sem `deletedAt` |
+| `CampaignZone`, `CampaignCreative`, `VehicleZone`, `CampaignVehicle` | Não | Tabelas de junção/resolução sem identidade própria |
 
 Cada modelo com `deletedAt` tem índice `@@index([deletedAt])`.
 
@@ -50,18 +50,20 @@ Os `@unique` do Prisma são mantidos (preservam os `upsert` do seed e a validaç
 | `SimCard` | `iccid`, `phoneNumber` | `iccid` → `<valor>:deleted:<id>`; `phoneNumber = null` |
 | `Screen` | `deviceCode`, `vehicleId` | `deviceCode` → `<valor>:deleted:<id>`; `vehicleId` libertado pela política do `Vehicle` |
 | `Zone` | `slug` | `<valor>:deleted:<id>` |
-| `Creative` | `storageKey` | `<valor>:deleted:<id>` |
+| `Creative` | `storageKey`, `readyStorageKey`, `rawStorageKey` | `<valor>:deleted:<id>` em cada chave preenchida |
 | `Campaign` | `[organizationId, name]` | `name` → `<valor>:deleted:<id>` |
 | `Invoice` | `number` | `<valor>:deleted:<id>` |
+| `ProofScreenshot` | `storageKey` | Apêndice-only (sem soft delete; retenção por job de limpeza) |
 
 Esta transformação é idempotente e irreversível por design: o registo apagado conserva os dados para auditoria sem bloquear novos registos.
 
 ## 3. PostGIS e migrations
 
-O projecto usa **`prisma migrate`** (sem `db push`). As migrations ficam em `prisma/migrations/`; a actual é uma única migração inicial `*_init` gerada a partir do schema e personalizada:
+O projecto usa **`prisma migrate`** (sem `db push`). As migrations ficam em `prisma/migrations/`:
 
-1. `CREATE EXTENSION IF NOT EXISTS postgis;` no início, antes das colunas `geography(Point, 4326)` e `geometry(Polygon, 4326)` e dos índices GiST (`vehicle_location_gist`, `zone_boundary_gist`, `gps_position_location_gist`).
-2. No fim, a função `taximidia_sync_point_location()` e os triggers `vehicle_location_sync` / `gps_position_location_sync`, que mantêm `Vehicle.location` e `GpsPosition.location` sincronizados com `latitude`/`longitude` escritos via Prisma Client.
+1. `*_init`: `CREATE EXTENSION IF NOT EXISTS postgis;` antes das colunas `geography(Point, 4326)` e `geometry(Polygon, 4326)` e dos índices GiST (`vehicle_location_gist`, `zone_boundary_gist`, `gps_position_location_gist`); no fim, a função `taximidia_sync_point_location()` e os triggers `vehicle_location_sync` / `gps_position_location_sync`, que mantêm `Vehicle.location` e `GpsPosition.location` sincronizados com `latitude`/`longitude` escritos via Prisma Client.
+2. `*_luanda_timezone`: `ALTER DATABASE ... SET timezone TO 'Africa/Luanda'`.
+3. `*_luanda_domain`: moeda por omissão `AOA` em `Campaign`, `Invoice`, `Payout` e `Payment`; campos de zonas (`geojson`, `colorHex`, `dailyPriceCents`), pipeline de mídia em `Creative` (`rawStorageKey`, `readyStorageKey`, `thumbnailKey`, `fileMd5`, `fileSizeBytes`, `240×80`, `processingStatus`), `playControl` em `Campaign`; novas tabelas `VehicleZone`, `CampaignVehicle`, `Payment`, `DeviceSyncLog`, `ProofScreenshot`, `VehicleDailyMetric`, `Notification`; trigger `zone_geojson_sync` que mantém `Zone.geojson` sincronizado com `ST_AsGeoJSON(boundary)`.
 
 > O Prisma 7 deprecia o preview feature `postgresqlExtensions`; a instalação manual de extensões em migrations customizadas (`prisma migrate dev --create-only`) é a abordagem recomendada.
 
