@@ -81,6 +81,10 @@ export function createAuth(
 		emailAndPassword: {
 			enabled: true,
 			requireEmailVerification: true,
+			minPasswordLength: 8,
+			maxPasswordLength: 128,
+			// Garante revogação mesmo quando o reset não passa pelo hook custom.
+			revokeSessionsOnPasswordReset: true,
 			sendResetPassword: async ({ user, url }) => {
 				await sendAuthEmail(
 					user.email,
@@ -130,6 +134,10 @@ export function createAuth(
 		},
 		session: {
 			cookieCache: { enabled: false },
+			// 7 dias de validade, renovada a cada 24h; freshAge curto para step-up.
+			expiresIn: 60 * 60 * 24 * 7,
+			updateAge: 60 * 60 * 24,
+			freshAge: 60 * 15,
 		},
 		user: {
 			// Mudança de email com confirmação para o novo endereço.

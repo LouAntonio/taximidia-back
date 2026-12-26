@@ -8,7 +8,16 @@ export const globalRoleSchema = z.enum([
 	'USER',
 ]);
 
-const passwordSchema = z.string().min(8).max(128);
+const passwordSchema = z
+	.string()
+	.min(8, 'A senha deve ter pelo menos 8 caracteres')
+	.max(128, 'A senha deve ter no máximo 128 caracteres')
+	.refine((value) => /[A-Za-z]/.test(value), {
+		message: 'A senha deve conter pelo menos uma letra',
+	})
+	.refine((value) => /\d/.test(value), {
+		message: 'A senha deve conter pelo menos um número',
+	});
 const emailSchema = z.email().transform((value) => value.trim().toLowerCase());
 
 export const updateMeSchema = z.object({
@@ -18,6 +27,8 @@ export const updateMeSchema = z.object({
 export const changeEmailSchema = z.object({
 	newEmail: emailSchema,
 	callbackURL: z.string().trim().max(512).optional(),
+	// Step-up: senha actual (ou sessão fresh).
+	currentPassword: z.string().max(128).optional(),
 });
 
 export const changePasswordSchema = z.object({
@@ -28,6 +39,8 @@ export const changePasswordSchema = z.object({
 
 export const setPasswordSchema = z.object({
 	newPassword: passwordSchema,
+	// Step-up para contas OAuth-only (sessão fresh) ou confirmação explícita.
+	currentPassword: z.string().max(128).optional(),
 });
 
 export const sendVerificationEmailSchema = z.object({
@@ -37,18 +50,28 @@ export const sendVerificationEmailSchema = z.object({
 export const linkAccountSchema = z.object({
 	provider: z.literal('google').default('google'),
 	callbackURL: z.string().trim().max(512).optional(),
+	currentPassword: z.string().max(128).optional(),
 });
 
 export const unlinkAccountSchema = z.object({
 	accountId: z.uuid(),
+	currentPassword: z.string().max(128).optional(),
 });
 
 export const revokeSessionSchema = z.object({
 	sessionId: z.uuid(),
 });
 
+export const revokeOtherSessionsSchema = z.object({
+	currentPassword: z.string().max(128).optional(),
+});
+
 export const deleteMyAccountSchema = z.object({
 	currentPassword: z.string().max(128).optional(),
+});
+
+export const stepUpSchema = z.object({
+	currentPassword: z.string().min(1).max(128),
 });
 
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
@@ -79,6 +102,14 @@ export const confirmAvatarSchema = z.object({
 
 export const uuidParamSchema = z.object({ id: z.uuid() });
 
+export const invitationIdParamSchema = z.object({
+	id: z.string().min(1).max(128),
+});
+
+export const setActiveOrganizationSchema = z.object({
+	organizationId: z.uuid().nullable(),
+});
+
 export const listAdminUsersQuerySchema = z.object({
 	page: z.coerce.number().int().positive().default(1),
 	pageSize: z.coerce.number().int().positive().max(100).default(20),
@@ -86,7 +117,14 @@ export const listAdminUsersQuerySchema = z.object({
 	role: globalRoleSchema.optional(),
 	banned: z.enum(['true', 'false']).optional(),
 	deleted: z.enum(['true', 'false']).optional(),
-	sortBy: z.enum(['createdAt', 'name', 'email']).default('createdAt'),
+	emailVerified: z.enum(['true', 'false']).optional(),
+	provider: z.enum(['credential', 'google']).optional(),
+	hasActiveSession: z.enum(['true', 'false']).optional(),
+	createdFrom: z.coerce.date().optional(),
+	createdTo: z.coerce.date().optional(),
+	sortBy: z
+		.enum(['createdAt', 'updatedAt', 'name', 'email'])
+		.default('createdAt'),
 	sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 

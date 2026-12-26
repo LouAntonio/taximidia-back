@@ -6,9 +6,11 @@ import {
 	Get,
 	Headers,
 	HttpCode,
+	Param,
 	Patch,
 	Post,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { toWebHeaders } from './http-headers.js';
 import {
 	changeEmailSchema,
@@ -16,12 +18,17 @@ import {
 	confirmAvatarSchema,
 	createAvatarUploadSchema,
 	deleteMyAccountSchema,
+	invitationIdParamSchema,
 	linkAccountSchema,
+	revokeOtherSessionsSchema,
 	revokeSessionSchema,
 	sendVerificationEmailSchema,
+	setActiveOrganizationSchema,
 	setPasswordSchema,
+	stepUpSchema,
 	unlinkAccountSchema,
 	updateMeSchema,
+	uuidParamSchema,
 	type ChangeEmailInput,
 	type ChangePasswordInput,
 	type ConfirmAvatarInput,
@@ -39,7 +46,11 @@ export class MeController {
 
 	@Get()
 	getMe(@Session() session: UserSession) {
-		return this.users.getMe(session.user.id);
+		return this.users.getMe(
+			session.user.id,
+			(session.session as { activeOrganizationId?: string | null })
+				.activeOrganizationId ?? null,
+		);
 	}
 
 	@Patch()
@@ -51,6 +62,7 @@ export class MeController {
 	}
 
 	@Post('change-email')
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	changeEmail(
 		@Body({ schema: changeEmailSchema }) body: ChangeEmailInput,
 		@Session() session: UserSession,
@@ -61,10 +73,13 @@ export class MeController {
 			body.newEmail,
 			body.callbackURL,
 			toWebHeaders(headers),
+			session.session.createdAt,
+			body.currentPassword,
 		);
 	}
 
 	@Post('send-verification-email')
+	@Throttle({ default: { ttl: 600_000, limit: 3 } })
 	sendVerificationEmail(
 		@Body({ schema: sendVerificationEmailSchema })
 		body: { callbackURL?: string },
@@ -78,7 +93,17 @@ export class MeController {
 		);
 	}
 
+	@Post('step-up')
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
+	stepUp(
+		@Body({ schema: stepUpSchema }) body: { currentPassword: string },
+		@Session() session: UserSession,
+	) {
+		return this.users.stepUp(session.user.id, body.currentPassword);
+	}
+
 	@Post('change-password')
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	changePassword(
 		@Body({ schema: changePasswordSchema }) body: ChangePasswordInput,
 		@Session() session: UserSession,
@@ -91,8 +116,10 @@ export class MeController {
 	}
 
 	@Post('set-password')
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	setPassword(
-		@Body({ schema: setPasswordSchema }) body: { newPassword: string },
+		@Body({ schema: setPasswordSchema })
+		body: { newPassword: string; currentPassword?: string },
 		@Session() session: UserSession,
 		@Headers() headers: RawHeaders,
 	) {
@@ -100,6 +127,8 @@ export class MeController {
 			session.user.id,
 			body.newPassword,
 			toWebHeaders(headers),
+			session.session.createdAt,
+			body.currentPassword,
 		);
 	}
 
@@ -109,6 +138,7 @@ export class MeController {
 	}
 
 	@Post('accounts/link')
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
 	linkAccount(
 		@Body({ schema: linkAccountSchema }) body: LinkAccountInput,
 		@Session() session: UserSession,
@@ -118,12 +148,16 @@ export class MeController {
 			session.user.id,
 			body,
 			toWebHeaders(headers),
+			session.session.createdAt,
+			body.currentPassword,
 		);
 	}
 
 	@Post('accounts/unlink')
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
 	unlinkAccount(
-		@Body({ schema: unlinkAccountSchema }) body: { accountId: string },
+		@Body({ schema: unlinkAccountSchema })
+		body: { accountId: string; currentPassword?: string },
 		@Session() session: UserSession,
 		@Headers() headers: RawHeaders,
 	) {
@@ -131,6 +165,8 @@ export class MeController {
 			session.user.id,
 			body.accountId,
 			toWebHeaders(headers),
+			session.session.createdAt,
+			body.currentPassword,
 		);
 	}
 
@@ -140,6 +176,7 @@ export class MeController {
 	}
 
 	@Post('sessions/revoke')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	revokeSession(
 		@Body({ schema: revokeSessionSchema }) body: { sessionId: string },
 		@Session() session: UserSession,
@@ -152,14 +189,108 @@ export class MeController {
 	}
 
 	@Post('sessions/revoke-others')
-	revokeOtherSessions(@Session() session: UserSession) {
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
+	revokeOtherSessions(
+		@Body({ schema: revokeOtherSessionsSchema })
+		body: { currentPassword?: string },
+		@Session() session: UserSession,
+	) {
 		return this.users.revokeMyOtherSessions(
 			session.user.id,
 			session.session.id,
+			session.session.createdAt,
+			body.currentPassword,
+		);
+	}
+
+	@Get('permissions')
+	getPermissions(@Session() session: UserSession) {
+		return this.users.getMyPermissions(
+			session.user.id,
+			(session.session as { activeOrganizationId?: string | null })
+				.activeOrganizationId ?? null,
+		);
+	}
+
+	@Get('organizations')
+	listOrganizations(@Session() session: UserSession) {
+		return this.users.listMyOrganizations(
+			session.user.id,
+			(session.session as { activeOrganizationId?: string | null })
+				.activeOrganizationId ?? null,
+		);
+	}
+
+	@Post('organizations/active')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	setActiveOrganization(
+		@Body({ schema: setActiveOrganizationSchema })
+		body: { organizationId: string | null },
+		@Session() session: UserSession,
+		@Headers() headers: RawHeaders,
+	) {
+		return this.users.setActiveOrganization(
+			session.user.id,
+			body.organizationId,
+			toWebHeaders(headers),
+		);
+	}
+
+	@Post('organizations/:id/leave')
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
+	leaveOrganization(
+		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Body({ schema: revokeOtherSessionsSchema })
+		body: { currentPassword?: string },
+		@Session() session: UserSession,
+		@Headers() headers: RawHeaders,
+	) {
+		return this.users.leaveOrganization(
+			session.user.id,
+			params.id,
+			session.session.createdAt,
+			body.currentPassword,
+			toWebHeaders(headers),
+		);
+	}
+
+	@Get('invitations')
+	listInvitations(@Session() session: UserSession) {
+		return this.users.listMyInvitations(session.user.id);
+	}
+
+	@Post('invitations/:id/accept')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	acceptInvitation(
+		@Param('id', { schema: invitationIdParamSchema })
+		params: { id: string },
+		@Session() session: UserSession,
+		@Headers() headers: RawHeaders,
+	) {
+		return this.users.acceptMyInvitation(
+			session.user.id,
+			params.id,
+			toWebHeaders(headers),
+		);
+	}
+
+	@Post('invitations/:id/reject')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	rejectInvitation(
+		@Param('id', { schema: invitationIdParamSchema })
+		params: { id: string },
+		@Session() session: UserSession,
+		@Headers() headers: RawHeaders,
+	) {
+		return this.users.rejectMyInvitation(
+			session.user.id,
+			params.id,
+			toWebHeaders(headers),
 		);
 	}
 
 	@Post('avatar/uploads')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	createAvatarUpload(
 		@Body({ schema: createAvatarUploadSchema })
 		body: CreateAvatarUploadInput,
@@ -169,6 +300,7 @@ export class MeController {
 	}
 
 	@Post('avatar/confirm')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	confirmAvatar(
 		@Body({ schema: confirmAvatarSchema }) body: ConfirmAvatarInput,
 		@Session() session: UserSession,
@@ -183,6 +315,7 @@ export class MeController {
 
 	@Delete()
 	@HttpCode(204)
+	@Throttle({ default: { ttl: 600_000, limit: 3 } })
 	deleteMyAccount(
 		@Body({ schema: deleteMyAccountSchema })
 		body: { currentPassword?: string },
@@ -191,6 +324,7 @@ export class MeController {
 		return this.users.deleteMyAccount(
 			session.user.id,
 			body.currentPassword,
+			session.session.createdAt,
 		);
 	}
 }

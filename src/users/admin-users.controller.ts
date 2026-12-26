@@ -1,4 +1,4 @@
-import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
+﻿import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import {
 	Body,
 	Controller,
@@ -9,6 +9,7 @@ import {
 	Post,
 	Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { toWebHeaders } from './http-headers.js';
 import {
 	adminSetPasswordSchema,
@@ -48,6 +49,7 @@ export class AdminUsersController {
 	}
 
 	@Post()
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	create(
 		@Body({ schema: createAdminUserSchema }) body: CreateAdminUserInput,
 		@Session() session: UserSession,

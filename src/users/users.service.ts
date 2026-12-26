@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	HttpException,
 	Injectable,
 	Logger,
@@ -19,6 +20,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { generateUuidV7 } from '../common/ids.js';
 import type { Env } from '../config/env.validation.js';
 import type { Auth } from '../auth/auth.js';
+import { staffGlobalRoles } from '../auth/access-control/index.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { R2StorageService } from '../media/r2.storage.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -43,6 +45,9 @@ const AVATAR_EXTENSION: Record<string, string> = {
 	'image/png': 'png',
 	'image/webp': 'webp',
 };
+
+// Deve manter-se alinhado com session.freshAge no createAuth().
+const SESSION_FRESH_AGE_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class UsersService {
@@ -161,9 +166,82 @@ export class UsersService {
 		);
 	}
 
+	private isSessionFresh(sessionCreatedAt: Date | string): boolean {
+		const createdAt = new Date(sessionCreatedAt).getTime();
+		return Date.now() - createdAt < SESSION_FRESH_AGE_MS;
+	}
+
+	async stepUp(userId: string, currentPassword: string) {
+		const account = await this.prisma.account.findFirst({
+			where: { userId, providerId: 'credential' },
+			select: { password: true },
+		});
+		if (!account?.password) {
+			throw new BadRequestException(
+				'Esta conta não tem senha local; usa reautenticação pelo provedor',
+			);
+		}
+		const valid = await verifyPassword({
+			hash: account.password,
+			password: currentPassword,
+		});
+		if (!valid) {
+			throw new ForbiddenException('Senha actual incorrecta');
+		}
+		await this.record('user.stepUpVerified', userId, userId);
+		return { ok: true, freshForSeconds: SESSION_FRESH_AGE_MS / 1000 };
+	}
+
+	/**
+	 * Step-up: exige sessão recente ou confirmação da senha actual.
+	 * Usado em ações sensíveis para reduzir risco de sessão roubada.
+	 */
+	private async requireStepUp(
+		userId: string,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
+	): Promise<void> {
+		if (this.isSessionFresh(sessionCreatedAt)) return;
+
+		const account = await this.prisma.account.findFirst({
+			where: { userId, providerId: 'credential' },
+			select: { password: true },
+		});
+
+		if (currentPassword) {
+			if (!account?.password) {
+				throw new BadRequestException(
+					'Esta conta não tem senha local; reautentica-te para continuar',
+				);
+			}
+			const valid = await verifyPassword({
+				hash: account.password,
+				password: currentPassword,
+			});
+			if (!valid) {
+				throw new ForbiddenException('Senha actual incorrecta');
+			}
+			return;
+		}
+
+		if (account?.password) {
+			throw new ForbiddenException({
+				message:
+					'Step-up necessário: confirma a senha actual ou reautentica-te recentemente',
+				code: 'STEP_UP_REQUIRED',
+			});
+		}
+
+		throw new ForbiddenException({
+			message:
+				'Step-up necessário: reautentica-te recentemente para continuar',
+			code: 'STEP_UP_REQUIRED',
+		});
+	}
+
 	// ------------------------------------------------------------ conta própria
 
-	async getMe(userId: string) {
+	async getMe(userId: string, activeOrganizationId?: string | null) {
 		const user = await this.requireUser(userId);
 		const [memberships, accounts, activeSessions, pendingInvites] =
 			await Promise.all([
@@ -176,6 +254,7 @@ export class UsersService {
 								name: true,
 								slug: true,
 								type: true,
+								logo: true,
 							},
 						},
 					},
@@ -199,17 +278,317 @@ export class UsersService {
 				}),
 			]);
 
+		const organizations = memberships.map((member) => ({
+			organization: member.organization,
+			role: member.role,
+			joinedAt: member.createdAt,
+			isActive: member.organization.id === activeOrganizationId,
+		}));
+
+		const activeOrganization =
+			organizations.find((item) => item.isActive) ?? null;
+
 		return {
 			...this.presentUser(user),
-			organizations: memberships.map((member) => ({
-				organization: member.organization,
-				role: member.role,
-				joinedAt: member.createdAt,
-			})),
+			organizations,
+			activeOrganization,
+			activeOrganizationId: activeOrganizationId ?? null,
 			accounts,
 			activeSessions,
 			pendingInvitations: pendingInvites,
+			onboarding: {
+				completed:
+					user.emailVerified &&
+					Boolean(user.name?.trim()) &&
+					(memberships.length > 0 || pendingInvites === 0),
+				steps: {
+					emailVerified: user.emailVerified,
+					profileCompleted: Boolean(user.name?.trim()),
+					hasOrganization: memberships.length > 0,
+					hasPendingInvitations: pendingInvites > 0,
+				},
+			},
 		};
+	}
+	async getMyPermissions(
+		userId: string,
+		activeOrganizationId?: string | null,
+	) {
+		const user = await this.requireUser(userId);
+		const memberships = await this.prisma.member.findMany({
+			where: { userId },
+			include: {
+				organization: {
+					select: { id: true, name: true, slug: true, type: true },
+				},
+			},
+			orderBy: { createdAt: 'asc' },
+		});
+
+		const role = (user.role ?? 'USER') as string;
+		const globalPermissionsMap: Record<
+			string,
+			Record<string, readonly string[]>
+		> = {
+			ADMIN: {
+				user: ['read', 'create', 'update', 'delete', 'ban'],
+				staff: ['read', 'manage'],
+				creative: ['read', 'review', 'reject'],
+				campaign: ['read', 'review', 'reject'],
+				vehicle: ['read', 'create', 'update', 'delete'],
+				screen: ['read', 'create', 'update', 'delete'],
+				simCard: ['read', 'create', 'update', 'delete'],
+				zone: ['read', 'create', 'update', 'delete'],
+				invoice: ['read', 'create', 'update'],
+				paymentProof: ['read', 'review', 'reject'],
+				payout: ['read', 'create', 'approve', 'pay'],
+				bullBoard: ['read', 'manage'],
+				settings: ['read', 'update'],
+				auditLog: ['read'],
+			},
+			MODERATOR: {
+				creative: ['read', 'review', 'reject'],
+				campaign: ['read', 'review', 'reject'],
+				vehicle: ['read'],
+				screen: ['read'],
+				zone: ['read'],
+				auditLog: ['read'],
+			},
+			FLEET_MANAGER: {
+				vehicle: ['read', 'create', 'update', 'delete'],
+				screen: ['read', 'create', 'update', 'delete'],
+				simCard: ['read', 'create', 'update', 'delete'],
+				zone: ['read', 'create', 'update', 'delete'],
+				auditLog: ['read'],
+			},
+			FINANCE: {
+				invoice: ['read', 'create', 'update'],
+				paymentProof: ['read', 'review', 'reject'],
+				payout: ['read', 'create', 'approve', 'pay'],
+				auditLog: ['read'],
+			},
+			USER: {},
+		};
+		const orgPermissionsMap: Record<
+			string,
+			Record<string, readonly string[]>
+		> = {
+			owner: {
+				organization: ['read', 'update', 'delete'],
+				member: ['read', 'create', 'update', 'delete'],
+				campaign: ['read', 'create', 'update', 'delete'],
+				creative: ['read', 'create', 'update', 'delete'],
+				invoice: ['read', 'pay'],
+				payment: ['read', 'create'],
+				fleet: ['read', 'update'],
+				report: ['read'],
+			},
+			admin: {
+				organization: ['read', 'update'],
+				member: ['read', 'create', 'update', 'delete'],
+				campaign: ['read', 'create', 'update', 'delete'],
+				creative: ['read', 'create', 'update', 'delete'],
+				invoice: ['read', 'pay'],
+				payment: ['read', 'create'],
+				fleet: ['read', 'update'],
+				report: ['read'],
+			},
+			campaign_manager: {
+				campaign: ['read', 'create', 'update'],
+				creative: ['read', 'create', 'update'],
+				report: ['read'],
+			},
+			billing_manager: {
+				invoice: ['read', 'pay'],
+				payment: ['read', 'create'],
+				report: ['read'],
+			},
+			fleet_supervisor: { fleet: ['read'], report: ['read'] },
+			viewer: {
+				organization: ['read'],
+				campaign: ['read'],
+				creative: ['read'],
+				invoice: ['read'],
+				fleet: ['read'],
+				report: ['read'],
+			},
+		};
+
+		const activeMembership =
+			memberships.find(
+				(m) => m.organizationId === activeOrganizationId,
+			) ?? null;
+		const activeOrgRole = activeMembership?.role ?? null;
+
+		return {
+			global: {
+				role,
+				isStaff: (staffGlobalRoles as readonly string[]).includes(role),
+				permissions: globalPermissionsMap[role] ?? {},
+			},
+			organization: {
+				activeOrganizationId: activeOrganizationId ?? null,
+				activeRole: activeOrgRole,
+				permissions: activeOrgRole
+					? (orgPermissionsMap[activeOrgRole] ?? null)
+					: null,
+				memberships: memberships.map((m) => ({
+					organizationId: m.organizationId,
+					organizationType: m.organization.type,
+					role: m.role,
+					permissions: orgPermissionsMap[m.role] ?? {},
+				})),
+			},
+			capabilities: {
+				canManageUsers: role === 'ADMIN',
+				canReviewCreative: role === 'ADMIN' || role === 'MODERATOR',
+				canReviewCampaign: role === 'ADMIN' || role === 'MODERATOR',
+				canManageFleet: role === 'ADMIN' || role === 'FLEET_MANAGER',
+				canManageFinance: role === 'ADMIN' || role === 'FINANCE',
+				canViewAuditLog: (
+					staffGlobalRoles as readonly string[]
+				).includes(role),
+				canChangeOwnPassword: true,
+				canLinkGoogle: this.googleConfigured,
+			},
+		};
+	}
+
+	async listMyInvitations(userId: string) {
+		const user = await this.requireUser(userId);
+		return this.prisma.invitation.findMany({
+			where: { email: user.email, status: 'pending' },
+			include: {
+				organization: {
+					select: {
+						id: true,
+						name: true,
+						slug: true,
+						type: true,
+						logo: true,
+					},
+				},
+				user: { select: { id: true, name: true, email: true } },
+			},
+			orderBy: { expiresAt: 'asc' },
+		});
+	}
+
+	async acceptMyInvitation(
+		userId: string,
+		invitationId: string,
+		headers: Headers,
+	) {
+		await this.requireUser(userId);
+		const result = await this.callAuth(() =>
+			this.auth.api.acceptInvitation({ body: { invitationId }, headers }),
+		);
+		await this.record('user.invitationAccepted', userId, invitationId);
+		return result;
+	}
+
+	async rejectMyInvitation(
+		userId: string,
+		invitationId: string,
+		headers: Headers,
+	) {
+		await this.requireUser(userId);
+		const result = await this.callAuth(() =>
+			this.auth.api.rejectInvitation({ body: { invitationId }, headers }),
+		);
+		await this.record('user.invitationRejected', userId, invitationId);
+		return result;
+	}
+
+	async listMyOrganizations(
+		userId: string,
+		activeOrganizationId?: string | null,
+	) {
+		await this.requireUser(userId);
+		const memberships = await this.prisma.member.findMany({
+			where: { userId },
+			include: {
+				organization: {
+					select: {
+						id: true,
+						name: true,
+						slug: true,
+						type: true,
+						logo: true,
+					},
+				},
+			},
+			orderBy: { createdAt: 'asc' },
+		});
+		return memberships.map((m) => ({
+			organization: m.organization,
+			role: m.role,
+			joinedAt: m.createdAt,
+			isActive: m.organization.id === activeOrganizationId,
+		}));
+	}
+
+	async setActiveOrganization(
+		userId: string,
+		organizationId: string | null,
+		headers: Headers,
+	) {
+		await this.requireUser(userId);
+		if (organizationId) {
+			const member = await this.prisma.member.findFirst({
+				where: { userId, organizationId },
+			});
+			if (!member)
+				throw new ForbiddenException(
+					'N?o pertences a esta organiza??o',
+				);
+		}
+		const result = await this.callAuth(() =>
+			this.auth.api.setActiveOrganization({
+				body: { organizationId },
+				headers,
+			}),
+		);
+		await this.record('user.activeOrganizationChanged', userId, userId, {
+			organizationId,
+		});
+		return result;
+	}
+
+	async leaveOrganization(
+		userId: string,
+		organizationId: string,
+		sessionCreatedAt: Date | string,
+		currentPassword: string | undefined,
+		headers: Headers,
+	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
+		const member = await this.prisma.member.findFirst({
+			where: { userId, organizationId },
+			include: { organization: true },
+		});
+		if (!member)
+			throw new NotFoundException('N?o pertences a esta organiza??o');
+		if (member.role === 'owner') {
+			const owners = await this.prisma.member.count({
+				where: { organizationId, role: 'owner' },
+			});
+			if (owners <= 1) {
+				throw new ConflictException(
+					'O owner ?nico n?o pode sair da organiza??o sem transferir ownership',
+				);
+			}
+		}
+		const result = await this.callAuth(() =>
+			this.auth.api.leaveOrganization({
+				body: { organizationId },
+				headers,
+			}),
+		);
+		await this.record('user.organizationLeft', userId, organizationId, {
+			role: member.role,
+		});
+		return result;
 	}
 
 	async updateMe(userId: string, input: UpdateMeInput) {
@@ -229,7 +608,10 @@ export class UsersService {
 		newEmail: string,
 		callbackURL: string | undefined,
 		headers: Headers,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
 	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
 		const user = await this.requireUser(userId);
 		const result = await this.callAuth(() =>
 			this.auth.api.changeEmail({
@@ -317,7 +699,14 @@ export class UsersService {
 		return { status: true };
 	}
 
-	async setPassword(userId: string, newPassword: string, headers: Headers) {
+	async setPassword(
+		userId: string,
+		newPassword: string,
+		headers: Headers,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
+	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
 		await this.requireUser(userId);
 		const account = await this.prisma.account.findFirst({
 			where: { userId, providerId: 'credential' },
@@ -359,7 +748,10 @@ export class UsersService {
 		userId: string,
 		input: LinkAccountInput,
 		headers: Headers,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
 	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
 		if (!this.googleConfigured) {
 			throw new ServiceUnavailableException(
 				'Google não configurado (GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET)',
@@ -386,7 +778,14 @@ export class UsersService {
 		return { provider: input.provider, url: result.url };
 	}
 
-	async unlinkAccount(userId: string, accountId: string, headers: Headers) {
+	async unlinkAccount(
+		userId: string,
+		accountId: string,
+		headers: Headers,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
+	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
 		const account = await this.prisma.account.findFirst({
 			where: { id: accountId, userId },
 		});
@@ -413,7 +812,12 @@ export class UsersService {
 		return { status: true };
 	}
 
-	async deleteMyAccount(userId: string, currentPassword: string | undefined) {
+	async deleteMyAccount(
+		userId: string,
+		currentPassword: string | undefined,
+		sessionCreatedAt: Date | string,
+	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
 		const user = await this.requireUser(userId);
 		const account = await this.prisma.account.findFirst({
 			where: { userId, providerId: 'credential' },
@@ -447,7 +851,6 @@ export class UsersService {
 			ipAddress: string | null;
 			userAgent: string | null;
 			activeOrganizationId: string | null;
-			impersonatedBy: string | null;
 		},
 		currentSessionId?: string,
 	) {
@@ -461,7 +864,6 @@ export class UsersService {
 			device: parseUserAgent(session.userAgent),
 			activeOrganizationId: session.activeOrganizationId,
 			current: currentSessionId ? session.id === currentSessionId : false,
-			impersonated: session.impersonatedBy !== null,
 		};
 	}
 
@@ -471,7 +873,6 @@ export class UsersService {
 			where: {
 				userId,
 				expiresAt: { gt: new Date() },
-				impersonatedBy: null,
 			},
 			orderBy: { updatedAt: 'desc' },
 		});
@@ -497,7 +898,13 @@ export class UsersService {
 		return { status: true };
 	}
 
-	async revokeMyOtherSessions(userId: string, currentSessionId: string) {
+	async revokeMyOtherSessions(
+		userId: string,
+		currentSessionId: string,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
+	) {
+		await this.requireStepUp(userId, sessionCreatedAt, currentPassword);
 		const result = await this.prisma.session.deleteMany({
 			where: { userId, id: { not: currentSessionId } },
 		});
@@ -626,25 +1033,54 @@ export class UsersService {
 	async listUsersAdmin(query: ListAdminUsersQuery) {
 		const andConditions: Prisma.UserWhereInput[] = [];
 		if (query.search) {
-			andConditions.push({
-				OR: [
-					{
-						name: {
-							contains: query.search,
-							mode: 'insensitive' as const,
-						},
+			const or: Prisma.UserWhereInput[] = [
+				{
+					name: {
+						contains: query.search,
+						mode: 'insensitive' as const,
 					},
-					{
-						email: {
-							contains: query.search,
-							mode: 'insensitive' as const,
-						},
+				},
+				{
+					email: {
+						contains: query.search,
+						mode: 'insensitive' as const,
 					},
-				],
-			});
+				},
+			];
+			if (/^[0-9a-f-]{36}$/i.test(query.search)) {
+				or.push({ id: query.search });
+			}
+			andConditions.push({ OR: or });
 		}
 		if (query.banned === 'false') {
 			andConditions.push({ OR: [{ banned: false }, { banned: null }] });
+		}
+		if (query.emailVerified === 'true')
+			andConditions.push({ emailVerified: true });
+		if (query.emailVerified === 'false')
+			andConditions.push({ emailVerified: false });
+		if (query.createdFrom || query.createdTo) {
+			andConditions.push({
+				createdAt: {
+					...(query.createdFrom ? { gte: query.createdFrom } : {}),
+					...(query.createdTo ? { lte: query.createdTo } : {}),
+				},
+			});
+		}
+		if (query.provider) {
+			andConditions.push({
+				accounts: { some: { providerId: query.provider } },
+			});
+		}
+		if (query.hasActiveSession === 'true') {
+			andConditions.push({
+				sessions: { some: { expiresAt: { gt: new Date() } } },
+			});
+		}
+		if (query.hasActiveSession === 'false') {
+			andConditions.push({
+				sessions: { none: { expiresAt: { gt: new Date() } } },
+			});
 		}
 		const where: Prisma.UserWhereInput = {
 			deletedAt:

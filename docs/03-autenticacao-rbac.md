@@ -97,9 +97,14 @@ UsersModule (src/users/*) complementa os endpoints nativos do Better Auth (/api/
 
 Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o utilizador por email (best-effort, fila de notificações).
 
-## 6. Rate limiting & cabeçalhos
+## 6. Rate limiting, sess?es e pol?tica de senha
 
-RedisThrottlerGuard (registado depois do BetterAuthModule) conta por user.id quando autenticado ou por IP anónimo, com contadores partilhados em Redis (RedisThrottlerStorage), limite por omissão de 100 pedidos / 60 s. /health e /ready usam @SkipThrottle(). helmet() protege os cabeçalhos HTTP e pp.enableCors() usa TRUSTED_ORIGINS.
+- Global: `RedisThrottlerGuard` (depois do `BetterAuthModule`) conta por `user.id` quando autenticado ou por IP an?nimo, com contadores em Redis (`RedisThrottlerStorage`), limite por omiss?o 100 pedidos / 60 s.
+- Espec?fico (Nest `@Throttle`): limites mais baixos em muta??es sens?veis de `/users/me` e `/admin/users` (senha/email/link/unlink/sess?es/avatar/delete/ban/role/restore/etc.).
+- Sess?o (Better Auth): `expiresIn=7d`, `updateAge=24h`, `freshAge=15m`.
+- Step-up: a??es sens?veis exigem sess?o fresh ou confirma??o da senha actual (`currentPassword`/endpoint `POST /users/me/step-up`).
+- Password policy: min 8, max 128, pelo menos 1 letra e 1 n?mero; `revokeSessionsOnPasswordReset=true`.
+- `/health` e `/ready` usam `@SkipThrottle()`. `helmet()` protege cabe?alhos HTTP e `app.enableCors()` usa `TRUSTED_ORIGINS`.
 
 ## 7. Testes
 
