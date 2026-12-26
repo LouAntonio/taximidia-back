@@ -23,6 +23,22 @@ export const envSchema = z.object({
 	R2_ENDPOINT: z.url().optional(),
 	R2_PUBLIC_BASE_URL: z.url().optional(),
 	R2_PRESIGN_EXPIRES_IN: z.coerce.number().int().positive().default(900),
+	// Limpeza automática de media (órfãos, pendentes, retenção).
+	MEDIA_PENDING_TTL_HOURS: z.coerce.number().int().positive().default(24),
+	MEDIA_PROCESSING_STALE_MINUTES: z.coerce
+		.number()
+		.int()
+		.positive()
+		.default(30),
+	MEDIA_FAILED_RAW_TTL_DAYS: z.coerce.number().int().positive().default(7),
+	MEDIA_RAW_RETENTION_DAYS: z.coerce.number().int().positive().default(15),
+	MEDIA_DELETED_RETENTION_DAYS: z.coerce
+		.number()
+		.int()
+		.positive()
+		.default(30),
+	MEDIA_ORPHAN_GRACE_HOURS: z.coerce.number().int().positive().default(24),
+	MEDIA_CLEANUP_CRON: z.string().default('0 * * * *'),
 	OBSERVE_APP_KEY: z.string().optional(),
 	OBSERVE_APP_SECRET: z.string().optional(),
 });

@@ -10,6 +10,8 @@ export class QueuesHealthIndicator {
 		private readonly healthIndicatorService: HealthIndicatorService,
 		@InjectQueue(QUEUES.MEDIA_TRANSCODE)
 		private readonly mediaTranscode: Queue,
+		@InjectQueue(QUEUES.MEDIA_CLEANUP)
+		private readonly mediaCleanup: Queue,
 		@InjectQueue(QUEUES.HUIDU_DISPATCH)
 		private readonly huiduDispatch: Queue,
 		@InjectQueue(QUEUES.FLEET_HEALTH)
@@ -27,6 +29,7 @@ export class QueuesHealthIndicator {
 			Queue
 		> = {
 			[QUEUES.MEDIA_TRANSCODE]: this.mediaTranscode,
+			[QUEUES.MEDIA_CLEANUP]: this.mediaCleanup,
 			[QUEUES.HUIDU_DISPATCH]: this.huiduDispatch,
 			[QUEUES.FLEET_HEALTH]: this.fleetHealth,
 			[QUEUES.MIDNIGHT_CLEANUP]: this.midnightCleanup,

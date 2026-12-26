@@ -1,21 +1,32 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { AuditService } from '../audit/audit.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QUEUES } from '../queues/queues.constants.js';
+import { MAX_UPLOAD_BYTES } from './media.schemas.js';
 import { MediaTranscoder } from './media-transcoder.js';
 import type { MediaJobData } from './media.service.js';
 import { R2StorageService } from './r2.storage.js';
+
+const EXTENSION_BY_MIME: Record<string, string> = {
+	'image/jpeg': 'jpg',
+	'image/png': 'png',
+	'image/webp': 'webp',
+	'video/mp4': 'mp4',
+	'video/quicktime': 'mov',
+};
 
 /** Worker BullMQ: baixa o bruto do R2, converte 240×80, deduplica por MD5 e publica em ready-media. */
 @Injectable()
 @Processor(QUEUES.MEDIA_TRANSCODE, { concurrency: 2 })
 export class MediaTranscodeProcessor extends WorkerHost {
+	private readonly logger = new Logger(MediaTranscodeProcessor.name);
+
 	constructor(
 		private readonly prisma: PrismaService,
 		private readonly r2: R2StorageService,
@@ -31,16 +42,37 @@ export class MediaTranscodeProcessor extends WorkerHost {
 			where: { id: creativeId },
 		});
 		if (!creative || creative.deletedAt || !creative.rawStorageKey) return;
+		if (creative.processingStatus === 'READY') return;
 
 		const workDir = await mkdtemp(join(tmpdir(), 'taximidia-media-'));
 		try {
-			const rawBytes = await this.r2.getObject(
+			// Touch: reinicia o relógio do stale-check do cleanup.
+			await this.prisma.creative.update({
+				where: { id: creativeId },
+				data: { processingStatus: 'PROCESSING', processingError: null },
+			});
+
+			const head = await this.r2.headObject(
 				'raw',
 				creative.rawStorageKey,
 			);
-			const extension = creative.mimeType.includes('quicktime')
-				? 'mov'
-				: 'mp4';
+			if (!head) throw new Error('Objecto raw não encontrado no R2');
+			if (head.contentLength > MAX_UPLOAD_BYTES) {
+				throw new Error(
+					`Ficheiro excede o limite de ${MAX_UPLOAD_BYTES} bytes`,
+				);
+			}
+			const actualType = head.contentType
+				?.split(';')[0]
+				?.trim()
+				.toLowerCase();
+			if (actualType && actualType !== creative.mimeType.toLowerCase()) {
+				throw new Error(
+					`Content-Type no R2 (${actualType}) difere do declarado (${creative.mimeType})`,
+				);
+			}
+
+			const extension = EXTENSION_BY_MIME[creative.mimeType] ?? 'mp4';
 			const inputPath = join(workDir, `source.${extension}`);
 			const outputPath = join(
 				workDir,
@@ -48,7 +80,12 @@ export class MediaTranscodeProcessor extends WorkerHost {
 					? 'ready.mp4'
 					: 'ready.jpg',
 			);
-			await writeFile(inputPath, rawBytes);
+			await this.r2.downloadToFile(
+				'raw',
+				creative.rawStorageKey,
+				inputPath,
+				MAX_UPLOAD_BYTES,
+			);
 
 			const result = await this.transcoder.transcode(
 				inputPath,
@@ -107,6 +144,7 @@ export class MediaTranscodeProcessor extends WorkerHost {
 					durationSeconds: result.durationSeconds,
 					processingStatus: 'READY',
 					processingError: null,
+					confirmedAt: new Date(),
 					status: 'PENDING_REVIEW',
 				},
 			});
@@ -126,11 +164,19 @@ export class MediaTranscodeProcessor extends WorkerHost {
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : String(error);
+			const maxAttempts = job.opts.attempts ?? 3;
+			const attempt = job.attemptsMade + 1;
+			const isFinalAttempt = attempt >= maxAttempts;
+			this.logger.warn(
+				`Transcode ${creativeId} tentativa ${attempt}/${maxAttempts} falhou: ${message}`,
+			);
 			await this.prisma.creative
 				.update({
 					where: { id: creativeId },
 					data: {
-						processingStatus: 'FAILED',
+						processingStatus: isFinalAttempt
+							? 'FAILED'
+							: 'PROCESSING',
 						processingError: message.slice(0, 1000),
 					},
 				})
@@ -138,10 +184,17 @@ export class MediaTranscodeProcessor extends WorkerHost {
 			await this.audit
 				.record({
 					organizationId: creative.organizationId,
-					action: 'creative.transcodeFailed',
+					action: isFinalAttempt
+						? 'creative.transcodeFailed'
+						: 'creative.transcodeRetryScheduled',
 					targetType: 'Creative',
 					targetId: creativeId,
-					metadata: { correlationId, error: message.slice(0, 500) },
+					metadata: {
+						correlationId,
+						attempt,
+						maxAttempts,
+						error: message.slice(0, 500),
+					},
 				})
 				.catch(() => undefined);
 			throw error;

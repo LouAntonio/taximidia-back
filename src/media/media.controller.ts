@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
 	createUploadSchema,
+	deleteManyCreativesSchema,
 	uuidParamSchema,
 	type CreateUploadInput,
 } from './media.schemas.js';
@@ -36,7 +37,12 @@ export class MediaController {
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.completeUpload(params.id, session.user.id);
+		return this.media.completeUpload(
+			params.id,
+			session.user.id,
+			String(session.user.role ?? 'USER'),
+			session.session?.activeOrganizationId,
+		);
 	}
 
 	@Post('creatives/:id/retry')
@@ -44,7 +50,32 @@ export class MediaController {
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.retryProcessing(params.id, session.user.id);
+		return this.media.retryProcessing(
+			params.id,
+			session.user.id,
+			String(session.user.role ?? 'USER'),
+			session.session?.activeOrganizationId,
+		);
+	}
+
+	@Post('creatives/delete-many')
+	deleteMany(
+		@Body({ schema: deleteManyCreativesSchema }) body: { ids: string[] },
+		@Session() session: UserSession,
+	) {
+		return this.media.removeMany(
+			body.ids,
+			session.user.id,
+			String(session.user.role ?? 'USER'),
+			session.session?.activeOrganizationId,
+		);
+	}
+
+	/** Limpeza manual imediata (também corre de hora a hora via scheduler). */
+	@Post('cleanup')
+	@Roles(['ADMIN'])
+	runCleanup(@Session() session: UserSession) {
+		return this.media.runCleanup(session.user.id);
 	}
 
 	@Get('creatives')
@@ -56,17 +87,28 @@ export class MediaController {
 	}
 
 	@Get('creatives/:id')
-	findOne(@Param('id', { schema: uuidParamSchema }) params: { id: string }) {
-		return this.media.findOne(params.id);
+	findOne(
+		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+	) {
+		return this.media.findOne(
+			params.id,
+			String(session.user.role ?? 'USER'),
+			session.session?.activeOrganizationId,
+		);
 	}
 
 	@Delete('creatives/:id')
 	@HttpCode(204)
-	@Roles(['ADMIN'])
 	softDelete(
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.softDelete(params.id, session.user.id);
+		return this.media.softDelete(
+			params.id,
+			session.user.id,
+			String(session.user.role ?? 'USER'),
+			session.session?.activeOrganizationId,
+		);
 	}
 }

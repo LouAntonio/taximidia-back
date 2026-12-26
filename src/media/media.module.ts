@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module.js';
 import { QUEUES, defaultJobOptions } from '../queues/queues.constants.js';
 import { QueuesModule } from '../queues/queues.module.js';
+import { MediaCleanupProcessor } from './media-cleanup.processor.js';
 import { MediaController } from './media.controller.js';
 import { MediaTranscoder } from './media-transcoder.js';
 import { MediaTranscodeProcessor } from './media-transcode.processor.js';
@@ -13,10 +14,16 @@ import { R2StorageService } from './r2.storage.js';
 	imports: [
 		AuditModule,
 		QueuesModule,
-		BullModule.registerQueue({
-			name: QUEUES.MEDIA_TRANSCODE,
-			defaultJobOptions,
-		}),
+		BullModule.registerQueue(
+			{
+				name: QUEUES.MEDIA_TRANSCODE,
+				defaultJobOptions,
+			},
+			{
+				name: QUEUES.MEDIA_CLEANUP,
+				defaultJobOptions,
+			},
+		),
 	],
 	controllers: [MediaController],
 	providers: [
@@ -24,6 +31,7 @@ import { R2StorageService } from './r2.storage.js';
 		MediaService,
 		MediaTranscoder,
 		MediaTranscodeProcessor,
+		MediaCleanupProcessor,
 	],
 	exports: [MediaService, R2StorageService],
 })

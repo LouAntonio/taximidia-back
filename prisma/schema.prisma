@@ -428,6 +428,7 @@ model Creative {
 	createdById      String?                  @db.Uuid
 	reviewedById     String?                  @db.Uuid
 	reviewedAt       DateTime?
+	confirmedAt      DateTime?
 	createdAt        DateTime                 @default(now())
 	updatedAt        DateTime                 @default(now()) @updatedAt
 	deletedAt        DateTime?
@@ -440,8 +441,12 @@ model Creative {
 	@@index([organizationId, status])
 	@@index([fileMd5, processingStatus])
 	@@index([readyStorageKey])
+	@@index([rawStorageKey])
+	@@index([thumbnailKey])
 	@@index([processingStatus])
+	@@index([processingStatus, updatedAt])
 	@@index([deletedAt])
+	@@index([deletedAt, updatedAt])
 }
 
 model Campaign {

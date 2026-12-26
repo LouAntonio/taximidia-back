@@ -3,6 +3,7 @@ import type { JobsOptions } from 'bullmq';
 /** Filas do SD DT (os workers de domínio serão acrescentados com os respectivos módulos). */
 export const QUEUES = {
 	MEDIA_TRANSCODE: 'media-transcode',
+	MEDIA_CLEANUP: 'media-cleanup',
 	HUIDU_DISPATCH: 'huidu-dispatch',
 	FLEET_HEALTH: 'fleet-health',
 	MIDNIGHT_CLEANUP: 'midnight-cleanup',
@@ -13,6 +14,7 @@ export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 export const DOMAIN_QUEUES = [
 	QUEUES.MEDIA_TRANSCODE,
+	QUEUES.MEDIA_CLEANUP,
 	QUEUES.HUIDU_DISPATCH,
 	QUEUES.FLEET_HEALTH,
 	QUEUES.MIDNIGHT_CLEANUP,

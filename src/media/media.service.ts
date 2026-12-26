@@ -1,12 +1,16 @@
 import {
 	BadRequestException,
+	ConflictException,
 	Injectable,
+	Logger,
 	NotFoundException,
 	ServiceUnavailableException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../audit/audit.service.js';
 import { generateUuidV7 } from '../common/ids.js';
 import { withPrismaErrors } from '../common/prisma-errors.js';
+import type { Env } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QUEUES } from '../queues/queues.constants.js';
 import { QueuesService } from '../queues/queues.service.js';
@@ -16,7 +20,7 @@ import {
 	MEDIA_WIDTH,
 	type CreateUploadInput,
 } from './media.schemas.js';
-import { R2StorageService } from './r2.storage.js';
+import { R2StorageService, type R2BucketKind } from './r2.storage.js';
 
 const EXTENSION_BY_MIME: Record<string, string> = {
 	'image/jpeg': 'jpg',
@@ -33,13 +37,37 @@ export interface MediaJobData {
 	correlationId: string;
 }
 
+export interface MediaCleanupSummary {
+	pendingDeleted: number;
+	staleRequeued: number;
+	failedRawDeleted: number;
+	readyRawDeleted: number;
+	orphanDeleted: number;
+	purged: number;
+	destroyFailures: number;
+}
+
+interface CreativeKeys {
+	id: string;
+	storageKey: string;
+	rawStorageKey: string | null;
+	readyStorageKey: string | null;
+	thumbnailKey: string | null;
+}
+
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+
 @Injectable()
 export class MediaService {
+	private readonly logger = new Logger(MediaService.name);
+
 	constructor(
 		private readonly prisma: PrismaService,
 		private readonly r2: R2StorageService,
 		private readonly queues: QueuesService,
 		private readonly audit: AuditService,
+		private readonly config: ConfigService<Env, true>,
 	) {}
 
 	private assertR2(): void {
@@ -50,18 +78,111 @@ export class MediaService {
 		}
 	}
 
-	private present<
-		T extends { storageKey: string; readyStorageKey?: string | null },
-	>(creative: T): T & { url: string | null } {
-		return {
-			...creative,
-			url: this.r2.publicUrl(
-				creative.readyStorageKey ?? creative.storageKey,
-			),
-		};
+	private assertAccess(
+		creative: { organizationId: string },
+		role: string,
+		organizationId?: string | null,
+	): void {
+		if (STAFF_ROLES.has(role)) return;
+		if (!organizationId || creative.organizationId !== organizationId) {
+			// 404 deliberado: UUIDv7 é temporal e não se confirma existência alheia.
+			throw new NotFoundException('Criativo não encontrado');
+		}
 	}
 
-	/** Passo 1: emitir Presigned PUT para o React enviar o ficheiro directamente ao R2. */
+	private async findAccessible(
+		id: string,
+		role: string,
+		organizationId?: string | null,
+	) {
+		const creative = await this.prisma.creative.findFirst({
+			where: { id, deletedAt: null },
+		});
+		if (!creative) throw new NotFoundException('Criativo não encontrado');
+		this.assertAccess(creative, role, organizationId);
+		return creative;
+	}
+
+	private async present<
+		T extends {
+			storageKey: string;
+			rawStorageKey?: string | null;
+			readyStorageKey?: string | null;
+		},
+	>(creative: T): Promise<T & { url: string | null }> {
+		let url: string | null = null;
+		if (creative.readyStorageKey) {
+			url = this.r2.publicUrl(creative.readyStorageKey);
+		} else if (creative.rawStorageKey && this.r2.isConfigured) {
+			try {
+				url = await this.r2.createPresignedGet(
+					'raw',
+					creative.rawStorageKey,
+				);
+			} catch {
+				url = null;
+			}
+		} else if (creative.storageKey.startsWith('ready-media/')) {
+			url = this.r2.publicUrl(creative.storageKey);
+		}
+		return { ...creative, url };
+	}
+
+	/** Valida o objecto raw no R2; em falha marca o criativo FAILED e lança 400. */
+	private async checkAndClaimRaw(creative: {
+		id: string;
+		mimeType: string;
+		rawStorageKey: string | null;
+	}): Promise<{ contentLength: number }> {
+		if (!creative.rawStorageKey) {
+			await this.markFailed(creative.id, 'Criativo sem rawStorageKey');
+			throw new BadRequestException('Criativo sem rawStorageKey');
+		}
+		let head: Awaited<ReturnType<R2StorageService['headObject']>>;
+		try {
+			head = await this.r2.headObject('raw', creative.rawStorageKey);
+		} catch (error) {
+			const message =
+				error instanceof Error ? error.message : String(error);
+			await this.markFailed(creative.id, message.slice(0, 1000));
+			throw error;
+		}
+		if (!head) {
+			await this.markFailed(
+				creative.id,
+				'Ficheiro ainda não está no R2 (objecto não encontrado)',
+			);
+			throw new BadRequestException('Ficheiro ainda não está no R2');
+		}
+		if (head.contentLength > MAX_UPLOAD_BYTES) {
+			await this.markFailed(
+				creative.id,
+				`Ficheiro excede o limite de ${MAX_UPLOAD_BYTES} bytes`,
+			);
+			throw new BadRequestException('Ficheiro excede o limite de 100 MB');
+		}
+		const actualType = head.contentType
+			?.split(';')[0]
+			?.trim()
+			.toLowerCase();
+		if (actualType && actualType !== creative.mimeType.toLowerCase()) {
+			const message = `Content-Type no R2 (${actualType}) difere do declarado (${creative.mimeType})`;
+			await this.markFailed(creative.id, message);
+			throw new BadRequestException(message);
+		}
+		return head;
+	}
+
+	private async markFailed(id: string, message: string): Promise<void> {
+		await this.prisma.creative
+			.update({
+				where: { id },
+				data: { processingStatus: 'FAILED', processingError: message },
+			})
+			.catch(() => undefined);
+	}
+
+	/** Passo 1: registar UPLOADING na BD e emitir Presigned PUT para o R2. */
 	async createUpload(
 		input: CreateUploadInput,
 		actorUserId: string,
@@ -98,82 +219,136 @@ export class MediaService {
 			}),
 		);
 
-		const presigned = await this.r2.createPresignedPut(
-			rawKey,
-			input.mimeType,
-		);
-		return {
-			creativeId: creative.id,
-			uploadUrl: presigned.url,
-			rawStorageKey: rawKey,
-			expiresIn: presigned.expiresIn,
-		};
+		try {
+			const presigned = await this.r2.createPresignedPut(
+				rawKey,
+				input.mimeType,
+			);
+			return {
+				creativeId: creative.id,
+				uploadUrl: presigned.url,
+				rawStorageKey: rawKey,
+				expiresIn: presigned.expiresIn,
+			};
+		} catch (error) {
+			// Compensação: sem assinatura não pode existir linha órfã.
+			await this.prisma.creative
+				.delete({ where: { id: creativeId } })
+				.catch(() => undefined);
+			throw error;
+		}
 	}
 
-	/** Passo 2: confirmar o objecto no R2 e enfileirar a transcodificação. */
-	async completeUpload(creativeId: string, actorUserId: string) {
+	/** Passo 2 (idempotente): confirmar o objecto no R2 e enfileirar a transcodificação. */
+	async completeUpload(
+		creativeId: string,
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	) {
 		this.assertR2();
-		const creative = await this.prisma.creative.findFirst({
-			where: { id: creativeId, deletedAt: null },
-		});
-		if (!creative) throw new NotFoundException('Criativo não encontrado');
-		if (creative.processingStatus !== 'UPLOADING') {
-			throw new BadRequestException(
-				'O upload já foi confirmado ou está em processamento',
+		const creative = await this.findAccessible(
+			creativeId,
+			role,
+			organizationId,
+		);
+		if (
+			creative.processingStatus === 'PROCESSING' ||
+			creative.processingStatus === 'READY'
+		) {
+			return this.present(creative);
+		}
+		if (creative.processingStatus === 'FAILED') {
+			throw new ConflictException(
+				'Transcodificação falhou anteriormente; usa o endpoint de retry',
 			);
 		}
-		if (!creative.rawStorageKey) {
-			throw new BadRequestException('Criativo sem rawStorageKey');
-		}
 
-		const head = await this.r2.headObject('raw', creative.rawStorageKey);
-		if (!head) {
-			throw new BadRequestException('Ficheiro ainda não está no R2');
-		}
-		if (head.contentLength > MAX_UPLOAD_BYTES) {
-			throw new BadRequestException('Ficheiro excede o limite de 100 MB');
-		}
-
-		const updated = await this.prisma.creative.update({
-			where: { id: creativeId },
+		const head = await this.checkAndClaimRaw(creative);
+		const claim = await this.prisma.creative.updateMany({
+			where: {
+				id: creativeId,
+				processingStatus: 'UPLOADING',
+				deletedAt: null,
+			},
 			data: {
 				processingStatus: 'PROCESSING',
 				fileSizeBytes: head.contentLength,
 				processingError: null,
 			},
 		});
+		const updated = await this.findAccessible(
+			creativeId,
+			role,
+			organizationId,
+		);
+		if (claim.count === 0) {
+			// Outra invocação concorrente já reclamou o upload.
+			return this.present(updated);
+		}
 		await this.enqueueTranscode(creativeId, actorUserId);
 		return this.present(updated);
 	}
 
-	async retryProcessing(creativeId: string, actorUserId: string) {
-		const creative = await this.prisma.creative.findFirst({
-			where: { id: creativeId, deletedAt: null },
-		});
-		if (!creative) throw new NotFoundException('Criativo não encontrado');
+	async retryProcessing(
+		creativeId: string,
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	) {
+		this.assertR2();
+		const creative = await this.findAccessible(
+			creativeId,
+			role,
+			organizationId,
+		);
 		if (creative.processingStatus === 'READY') {
 			throw new BadRequestException('Criativo já está pronto');
 		}
-		if (!creative.rawStorageKey) {
-			throw new BadRequestException('Criativo sem ficheiro de origem');
+		if (creative.processingStatus === 'PROCESSING') {
+			return this.present(creative);
 		}
-		const updated = await this.prisma.creative.update({
-			where: { id: creativeId },
-			data: { processingStatus: 'PROCESSING', processingError: null },
+
+		const head = await this.checkAndClaimRaw(creative);
+		const claim = await this.prisma.creative.updateMany({
+			where: {
+				id: creativeId,
+				processingStatus: { in: ['UPLOADING', 'FAILED'] },
+				deletedAt: null,
+			},
+			data: {
+				processingStatus: 'PROCESSING',
+				fileSizeBytes: head.contentLength,
+				processingError: null,
+			},
 		});
-		await this.enqueueTranscode(creativeId, actorUserId);
+		const updated = await this.findAccessible(
+			creativeId,
+			role,
+			organizationId,
+		);
+		if (claim.count === 0) {
+			return this.present(updated);
+		}
+		await this.enqueueTranscode(
+			creativeId,
+			actorUserId,
+			`transcode-${creativeId}-retry-${Date.now()}`,
+		);
 		return this.present(updated);
 	}
 
 	private async enqueueTranscode(
 		creativeId: string,
-		actorUserId: string,
+		actorUserId: string | null,
+		jobId = `transcode-${creativeId}`,
 	): Promise<void> {
 		const correlationId = generateUuidV7();
 		await this.queues.enqueue<MediaJobData>(
 			QUEUES.MEDIA_TRANSCODE,
 			'transcode',
 			{ creativeId, correlationId },
+			{ jobId },
 		);
 		await this.audit.record({
 			actorUserId,
@@ -197,67 +372,411 @@ export class MediaService {
 			},
 			orderBy: { createdAt: 'desc' },
 		});
-		return creatives.map((creative) => this.present(creative));
+		return Promise.all(
+			creatives.map(async (creative) => this.present(creative)),
+		);
 	}
 
-	async findOne(id: string) {
-		const creative = await this.prisma.creative.findFirst({
-			where: { id, deletedAt: null },
-		});
-		if (!creative) throw new NotFoundException('Criativo não encontrado');
+	async findOne(id: string, role: string, organizationId?: string | null) {
+		const creative = await this.findAccessible(id, role, organizationId);
 		return this.present(creative);
 	}
 
-	async softDelete(id: string, actorUserId: string): Promise<void> {
-		const creative = await this.findOne(id);
-		await withPrismaErrors(async () => {
-			await this.prisma.creative.update({
-				where: { id },
-				data: {
-					deletedAt: new Date(),
-					storageKey: `${creative.storageKey}:deleted:${id}`,
-					rawStorageKey: creative.rawStorageKey
-						? `${creative.rawStorageKey}:deleted:${id}`
-						: null,
-					readyStorageKey: creative.readyStorageKey
-						? `${creative.readyStorageKey}:deleted:${id}`
-						: null,
+	/** Chaves a apagar, preservando objectos partilhados por deduplicação MD5. */
+	private async getDestroyKeys(creative: CreativeKeys): Promise<{
+		ready: string[];
+		raw: string[];
+	}> {
+		const ready: string[] = [];
+		if (creative.readyStorageKey) {
+			const shared = await this.prisma.creative.count({
+				where: {
+					readyStorageKey: creative.readyStorageKey,
+					deletedAt: null,
+					id: { not: creative.id },
 				},
 			});
+			if (shared === 0) ready.push(creative.readyStorageKey);
+		}
+		if (creative.thumbnailKey) {
+			const shared = await this.prisma.creative.count({
+				where: {
+					thumbnailKey: creative.thumbnailKey,
+					deletedAt: null,
+					id: { not: creative.id },
+				},
+			});
+			if (shared === 0) ready.push(creative.thumbnailKey);
+		}
+		const raw: string[] = [];
+		const rawKey = creative.rawStorageKey ?? creative.storageKey;
+		if (rawKey.startsWith('raw-uploads/')) raw.push(rawKey);
+		return { ready, raw };
+	}
+
+	private async destroyKeys(
+		kind: R2BucketKind,
+		keys: string[],
+	): Promise<{ deleted: number; failed: number }> {
+		if (keys.length === 0) return { deleted: 0, failed: 0 };
+		if (!this.r2.isConfigured) return { deleted: 0, failed: keys.length };
+		try {
+			const result = await this.r2.deleteObjects(kind, keys);
+			if (result.failed.length > 0) {
+				this.logger.warn(
+					`Falha ao apagar ${result.failed.length} objecto(s) ${kind}: ${result.failed.join(', ')}`,
+				);
+			}
+			return {
+				deleted: result.deleted.length,
+				failed: result.failed.length,
+			};
+		} catch (error) {
+			this.logger.warn(
+				`Falha ao apagar objectos ${kind}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return { deleted: 0, failed: keys.length };
+		}
+	}
+
+	private async destroyCreativeObjects(creative: CreativeKeys): Promise<{
+		deleted: number;
+		failed: number;
+	}> {
+		const keys = await this.getDestroyKeys(creative);
+		const ready = await this.destroyKeys('ready', keys.ready);
+		const raw = await this.destroyKeys('raw', keys.raw);
+		return {
+			deleted: ready.deleted + raw.deleted,
+			failed: ready.failed + raw.failed,
+		};
+	}
+
+	/**
+	 * Tombstone primeiro (preservando as chaves reais para retry do cleanup),
+	 * depois destroy best-effort: falha do R2 nunca desfaz a eliminação lógica.
+	 */
+	private async destroyCreative(
+		creative: CreativeKeys & { organizationId: string },
+		actorUserId: string | null,
+		auditAction = 'creative.softDelete',
+	): Promise<{ deleted: number; failed: number }> {
+		const keys = await this.getDestroyKeys(creative);
+		await this.prisma.creative.update({
+			where: { id: creative.id },
+			data: { deletedAt: new Date() },
 		});
-		if (this.r2.isConfigured) {
-			const readyKeys: string[] = [];
-			if (creative.readyStorageKey) {
-				const shared = await this.prisma.creative.count({
-					where: {
-						readyStorageKey: creative.readyStorageKey,
-						deletedAt: null,
-					},
-				});
-				if (shared === 0) readyKeys.push(creative.readyStorageKey);
-			}
-			if (creative.thumbnailKey) {
-				const shared = await this.prisma.creative.count({
-					where: {
-						thumbnailKey: creative.thumbnailKey,
-						deletedAt: null,
-					},
-				});
-				if (shared === 0) readyKeys.push(creative.thumbnailKey);
-			}
-			await this.r2.deleteObjects('ready', readyKeys);
-			const rawKey = creative.rawStorageKey ?? creative.storageKey;
-			if (rawKey.startsWith('raw-uploads/')) {
-				await this.r2.deleteObjects('raw', [rawKey]);
+		const ready = await this.destroyKeys('ready', keys.ready);
+		const raw = await this.destroyKeys('raw', keys.raw);
+		const result = {
+			deleted: ready.deleted + raw.deleted,
+			failed: ready.failed + raw.failed,
+		};
+		await this.audit
+			.record({
+				actorUserId,
+				organizationId: creative.organizationId,
+				action: auditAction,
+				targetType: 'Creative',
+				targetId: creative.id,
+				metadata: {
+					...result,
+					preservedSharedKeys: keys.ready.length === 0,
+				},
+			})
+			.catch(() => undefined);
+		return result;
+	}
+
+	async softDelete(
+		id: string,
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	): Promise<void> {
+		const creative = await this.findAccessible(id, role, organizationId);
+		await this.destroyCreative(creative, actorUserId);
+	}
+
+	/** Valida todos os ids antes de apagar o primeiro. */
+	async removeMany(
+		ids: string[],
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	): Promise<{ deleted: number }> {
+		const uniqueIds = [...new Set(ids)];
+		const creatives = await this.prisma.creative.findMany({
+			where: { id: { in: uniqueIds }, deletedAt: null },
+		});
+		if (creatives.length !== uniqueIds.length) {
+			throw new NotFoundException('Um ou mais criativos não existem');
+		}
+		for (const creative of creatives) {
+			this.assertAccess(creative, role, organizationId);
+		}
+		for (const creative of creatives) {
+			await this.destroyCreative(creative, actorUserId);
+		}
+		return { deleted: creatives.length };
+	}
+
+	/** Destrói toda a media de uma organização (equivalente a deleteForOwner). */
+	async deleteForOrganization(
+		organizationId: string,
+		actorUserId: string | null = null,
+	): Promise<number> {
+		const creatives = await this.prisma.creative.findMany({
+			where: { organizationId, deletedAt: null },
+		});
+		for (const creative of creatives) {
+			await this.destroyCreative(creative, actorUserId);
+		}
+		return creatives.length;
+	}
+
+	/**
+	 * Limpeza completa: pendentes expirados, PROCESSING parado, raw de FAILED
+	 * e READY retidos, órfãos sem linha nos dois buckets e purge de tombstones.
+	 * Sem R2 configurado não toca na BD (não purga o que não pode verificar).
+	 */
+	async runCleanup(
+		actorUserId: string | null = null,
+	): Promise<MediaCleanupSummary> {
+		const summary: MediaCleanupSummary = {
+			pendingDeleted: 0,
+			staleRequeued: 0,
+			failedRawDeleted: 0,
+			readyRawDeleted: 0,
+			orphanDeleted: 0,
+			purged: 0,
+			destroyFailures: 0,
+		};
+		if (!this.r2.isConfigured) {
+			this.logger.warn(
+				'Media cleanup ignorado: Cloudflare R2 não configurado',
+			);
+			return summary;
+		}
+
+		const now = Date.now();
+		const pendingCutoff = new Date(
+			now -
+				this.config.get('MEDIA_PENDING_TTL_HOURS', { infer: true }) *
+					HOUR_MS,
+		);
+		const staleCutoff = new Date(
+			now -
+				this.config.get('MEDIA_PROCESSING_STALE_MINUTES', {
+					infer: true,
+				}) *
+					60_000,
+		);
+		const failedRawCutoff = new Date(
+			now -
+				this.config.get('MEDIA_FAILED_RAW_TTL_DAYS', { infer: true }) *
+					DAY_MS,
+		);
+		const readyRawCutoff = new Date(
+			now -
+				this.config.get('MEDIA_RAW_RETENTION_DAYS', { infer: true }) *
+					DAY_MS,
+		);
+		const deletedCutoff = new Date(
+			now -
+				this.config.get('MEDIA_DELETED_RETENTION_DAYS', {
+					infer: true,
+				}) *
+					DAY_MS,
+		);
+		const orphanCutoff = new Date(
+			now -
+				this.config.get('MEDIA_ORPHAN_GRACE_HOURS', { infer: true }) *
+					HOUR_MS,
+		);
+
+		// 1) Pendentes nunca confirmados (expirados) -> tombstone + destroy.
+		const pending = await this.prisma.creative.findMany({
+			where: {
+				deletedAt: null,
+				processingStatus: 'UPLOADING',
+				createdAt: { lt: pendingCutoff },
+			},
+			orderBy: { createdAt: 'asc' },
+			take: 500,
+		});
+		for (const creative of pending) {
+			const result = await this.destroyCreative(
+				creative,
+				actorUserId,
+				'creative.cleanupPending',
+			);
+			summary.pendingDeleted += 1;
+			summary.destroyFailures += result.failed;
+		}
+
+		// 2) PROCESSING parado (worker morto): re-enfileirar ou marcar FAILED.
+		const stale = await this.prisma.creative.findMany({
+			where: {
+				deletedAt: null,
+				processingStatus: 'PROCESSING',
+				updatedAt: { lt: staleCutoff },
+			},
+			orderBy: { updatedAt: 'asc' },
+			take: 500,
+		});
+		for (const creative of stale) {
+			try {
+				if (!creative.rawStorageKey) {
+					throw new Error('Criativo sem rawStorageKey');
+				}
+				const head = await this.r2.headObject(
+					'raw',
+					creative.rawStorageKey,
+				);
+				if (!head) throw new Error('Objecto raw não encontrado no R2');
+				await this.enqueueTranscode(
+					creative.id,
+					creative.createdById ?? actorUserId,
+					`transcode-${creative.id}-stale-${now}`,
+				);
+				summary.staleRequeued += 1;
+			} catch (error) {
+				await this.markFailed(
+					creative.id,
+					(error instanceof Error
+						? error.message
+						: String(error)
+					).slice(0, 1000),
+				);
 			}
 		}
-		await this.audit.record({
-			actorUserId,
-			organizationId: creative.organizationId,
-			action: 'creative.softDelete',
-			targetType: 'Creative',
-			targetId: id,
-			metadata: { releasedStorageKey: creative.storageKey },
+
+		// 3) Raw de FAILED além retry window: apaga objecto, mantém a linha.
+		const failedRaw = await this.prisma.creative.findMany({
+			where: {
+				deletedAt: null,
+				processingStatus: 'FAILED',
+				rawStorageKey: { not: null },
+				updatedAt: { lt: failedRawCutoff },
+			},
+			orderBy: { updatedAt: 'asc' },
+			take: 500,
 		});
+		for (const creative of failedRaw) {
+			if (!creative.rawStorageKey) continue;
+			const result = await this.destroyKeys('raw', [
+				creative.rawStorageKey,
+			]);
+			summary.destroyFailures += result.failed;
+			if (result.failed === 0) {
+				await this.prisma.creative.update({
+					where: { id: creative.id },
+					data: { rawStorageKey: null },
+				});
+				summary.failedRawDeleted += 1;
+			}
+		}
+
+		// 4) Raw de READY além da retenção (re-crop já não é suportado).
+		const readyRaw = await this.prisma.creative.findMany({
+			where: {
+				deletedAt: null,
+				processingStatus: 'READY',
+				rawStorageKey: { not: null },
+				OR: [
+					{ confirmedAt: { lt: readyRawCutoff } },
+					{ confirmedAt: null, updatedAt: { lt: readyRawCutoff } },
+				],
+			},
+			orderBy: { updatedAt: 'asc' },
+			take: 500,
+		});
+		for (const creative of readyRaw) {
+			if (!creative.rawStorageKey) continue;
+			const result = await this.destroyKeys('raw', [
+				creative.rawStorageKey,
+			]);
+			summary.destroyFailures += result.failed;
+			if (result.failed === 0) {
+				await this.prisma.creative.update({
+					where: { id: creative.id },
+					data: { rawStorageKey: null },
+				});
+				summary.readyRawDeleted += 1;
+			}
+		}
+
+		// 5) Órfãos sem linha nos dois buckets, página a página.
+		for (const kind of ['raw', 'ready'] as const) {
+			for await (const page of this.r2.listObjectPages(kind)) {
+				const candidates = page.filter(
+					(entry) =>
+						entry.lastModified !== undefined &&
+						entry.lastModified < orphanCutoff,
+				);
+				if (candidates.length === 0) continue;
+				const keys = candidates.map((entry) => entry.key);
+				const referenced = await this.prisma.creative.findMany({
+					where: {
+						OR: [
+							{ storageKey: { in: keys } },
+							{ rawStorageKey: { in: keys } },
+							{ readyStorageKey: { in: keys } },
+							{ thumbnailKey: { in: keys } },
+						],
+					},
+					select: {
+						storageKey: true,
+						rawStorageKey: true,
+						readyStorageKey: true,
+						thumbnailKey: true,
+					},
+				});
+				const referencedKeys = new Set<string>();
+				for (const row of referenced) {
+					referencedKeys.add(row.storageKey);
+					if (row.rawStorageKey)
+						referencedKeys.add(row.rawStorageKey);
+					if (row.readyStorageKey)
+						referencedKeys.add(row.readyStorageKey);
+					if (row.thumbnailKey) referencedKeys.add(row.thumbnailKey);
+				}
+				const orphans = keys.filter((key) => !referencedKeys.has(key));
+				if (orphans.length === 0) continue;
+				const result = await this.destroyKeys(kind, orphans);
+				summary.orphanDeleted += result.deleted;
+				summary.destroyFailures += result.failed;
+			}
+		}
+
+		// 6) Purge físico só de tombstones sem campanhas.
+		const tombstones = await this.prisma.creative.findMany({
+			where: { deletedAt: { lt: deletedCutoff } },
+			orderBy: { deletedAt: 'asc' },
+			take: 500,
+		});
+		for (const creative of tombstones) {
+			const campaignCount = await this.prisma.campaignCreative.count({
+				where: { creativeId: creative.id },
+			});
+			if (campaignCount > 0) continue;
+			const result = await this.destroyCreativeObjects(creative);
+			summary.destroyFailures += result.failed;
+			await this.prisma.creative.delete({ where: { id: creative.id } });
+			summary.purged += 1;
+		}
+
+		await this.audit
+			.record({
+				actorUserId,
+				action: 'media.cleanup',
+				targetType: 'Media',
+				targetId: 'cleanup',
+				metadata: { ...summary },
+			})
+			.catch(() => undefined);
+
+		return summary;
 	}
 }

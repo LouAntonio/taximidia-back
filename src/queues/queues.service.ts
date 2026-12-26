@@ -14,6 +14,8 @@ export class QueuesService {
 	constructor(
 		@InjectQueue(QUEUES.MEDIA_TRANSCODE)
 		private readonly mediaTranscode: Queue,
+		@InjectQueue(QUEUES.MEDIA_CLEANUP)
+		private readonly mediaCleanup: Queue,
 		@InjectQueue(QUEUES.HUIDU_DISPATCH)
 		private readonly huiduDispatch: Queue,
 		@InjectQueue(QUEUES.FLEET_HEALTH)
@@ -26,6 +28,8 @@ export class QueuesService {
 		switch (queueName) {
 			case QUEUES.MEDIA_TRANSCODE:
 				return this.mediaTranscode;
+			case QUEUES.MEDIA_CLEANUP:
+				return this.mediaCleanup;
 			case QUEUES.HUIDU_DISPATCH:
 				return this.huiduDispatch;
 			case QUEUES.FLEET_HEALTH:

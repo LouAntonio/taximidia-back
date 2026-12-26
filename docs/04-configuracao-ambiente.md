@@ -36,7 +36,14 @@ Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `Ca
 | `R2_RAW_BUCKET` | Não | `raw-uploads` | Bucket privado dos uploads Direct-to-R2 |
 | `R2_READY_BUCKET` | Não | `ready-media` | Bucket público via CDN (`240×80`, H.264/JPEG) |
 | `R2_PUBLIC_BASE_URL` | Não | — | Base URL do CDN usada em `MediaService` para `url` do criativo |
-| `R2_PRESIGN_EXPIRES_IN` | Não | `900` | Validade em segundos do URL presignado de PUT |
+| `R2_PRESIGN_EXPIRES_IN` | Não | `900` | Validade em segundos do URL presignado de PUT/GET |
+| `MEDIA_PENDING_TTL_HOURS` | Não | `24` | Idade máxima de um upload `UPLOADING` não confirmado (cleanup) |
+| `MEDIA_PROCESSING_STALE_MINUTES` | Não | `30` | Tempo sem progresso em `PROCESSING` antes de re-enfileirar |
+| `MEDIA_FAILED_RAW_TTL_DAYS` | Não | `7` | Retenção do ficheiro raw de criativos `FAILED` |
+| `MEDIA_RAW_RETENTION_DAYS` | Não | `15` | Retenção do ficheiro raw após `READY` (re-crop) |
+| `MEDIA_DELETED_RETENTION_DAYS` | Não | `30` | Retenção de tombstones antes do purge físico (só sem campanhas) |
+| `MEDIA_ORPHAN_GRACE_HOURS` | Não | `24` | Graça mínima de objectos R2 sem linha na BD antes de apagar |
+| `MEDIA_CLEANUP_CRON` | Não | `0 * * * *` | Cron (Africa/Luanda) da fila `media-cleanup`; vazio desliga o scheduler |
 | `CADDY_DOMAIN` | Não | `localhost` | Domínio servido pelo `Caddyfile` (TLS automático em produção) |
 | `OBSERVE_APP_KEY` | Não | — | Chave do NestJS Observe; sem ela não há telemetria |
 | `OBSERVE_APP_SECRET` | Não | — | Segredo do NestJS Observe |

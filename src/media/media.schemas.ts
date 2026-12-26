@@ -28,4 +28,8 @@ export const createUploadSchema = z.object({
 
 export const uuidParamSchema = z.object({ id: z.uuid() });
 
+export const deleteManyCreativesSchema = z.object({
+	ids: z.array(z.uuid()).min(1).max(100),
+});
+
 export type CreateUploadInput = z.infer<typeof createUploadSchema>;

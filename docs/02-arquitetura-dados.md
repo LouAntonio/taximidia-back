@@ -50,7 +50,7 @@ Os `@unique` do Prisma são mantidos (preservam os `upsert` do seed e a validaç
 | `SimCard` | `iccid`, `phoneNumber` | `iccid` → `<valor>:deleted:<id>`; `phoneNumber = null` |
 | `Screen` | `deviceCode`, `vehicleId` | `deviceCode` → `<valor>:deleted:<id>`; `vehicleId` libertado pela política do `Vehicle` |
 | `Zone` | `slug` | `<valor>:deleted:<id>` |
-| `Creative` | `storageKey`, `readyStorageKey`, `rawStorageKey` | `<valor>:deleted:<id>` em cada chave preenchida |
+| `Creative` | `storageKey`, `readyStorageKey`, `rawStorageKey` | Exceção: as chaves contêm o UUIDv7 do criativo e nunca são reutilizadas, por isso **não são renomeadas** — o tombstone retém as keys reais para o cleanup retentar o apagamento no R2; purge físico só após retenção e apenas sem campanhas associadas |
 | `Campaign` | `[organizationId, name]` | `name` → `<valor>:deleted:<id>` |
 | `Invoice` | `number` | `<valor>:deleted:<id>` |
 | `ProofScreenshot` | `storageKey` | Apêndice-only (sem soft delete; retenção por job de limpeza) |
