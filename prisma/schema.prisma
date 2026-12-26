@@ -229,26 +229,40 @@ model Verification {
 }
 
 model Organization {
-	id          String           @id @default(uuid(7)) @db.Uuid
-	name        String
-	slug        String           @unique
-	logo        String?
-	metadata    String?
-	createdAt   DateTime         @default(now())
-	updatedAt   DateTime         @default(now()) @updatedAt
-	type        OrganizationType @default(ADVERTISER)
+	id                    String           @id @default(uuid(7)) @db.Uuid
+	name                  String
+	slug                  String           @unique
+	logo                  String?
+	metadata              String?
+	createdAt             DateTime         @default(now())
+	updatedAt             DateTime         @default(now()) @updatedAt
+	type                  OrganizationType @default(ADVERTISER)
+	billingEmail          String?
+	phone                 String?
+	taxId                 String?
+	address               String?
+	city                  String?
+	country               String?          @default("AO")
+	profile               Json?
+	onboardingCompletedAt DateTime?
+	suspendedAt           DateTime?
+	suspensionReason      String?
+	deletedAt             DateTime?
 
-	members     Member[]
-	invitations Invitation[]
-	vehicles    Vehicle[]
-	simCards    SimCard[]
-	creatives   Creative[]
-	campaigns   Campaign[]
-	invoices    Invoice[]
-	payouts     Payout[]
-	auditLogs   AuditLog[]
-	payments    Payment[]
+	members       Member[]
+	invitations   Invitation[]
+	vehicles      Vehicle[]
+	simCards      SimCard[]
+	creatives    Creative[]
+	campaigns     Campaign[]
+	invoices     Invoice[]
+	payouts       Payout[]
+	auditLogs     AuditLog[]
+	payments      Payment[]
 	notifications Notification[]
+
+	@@index([type, deletedAt])
+	@@index([suspendedAt])
 }
 
 model Member {

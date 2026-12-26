@@ -16,6 +16,7 @@ import { HealthModule } from './health/health.module.js';
 import { createLoggerParams } from './logging/logger.config.js';
 import { MediaModule } from './media/media.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { OrganizationsModule } from './organizations/organizations.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
@@ -55,6 +56,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		MediaModule,
 		BetterAuthModule,
 		UsersModule,
+		OrganizationsModule,
 		QueuesModule,
 		// Depois do BetterAuthModule para o tracker ver request.user.
 		ThrottlingModule,
