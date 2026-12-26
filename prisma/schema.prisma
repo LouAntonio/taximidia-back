@@ -233,6 +233,7 @@ model Organization {
 	name                  String
 	slug                  String           @unique
 	logo                  String?
+	logoKey               String?
 	metadata              String?
 	createdAt             DateTime         @default(now())
 	updatedAt             DateTime         @default(now()) @updatedAt
@@ -263,6 +264,7 @@ model Organization {
 
 	@@index([type, deletedAt])
 	@@index([suspendedAt])
+	@@index([logoKey])
 }
 
 model Member {

@@ -97,7 +97,35 @@ UsersModule (src/users/*) complementa os endpoints nativos do Better Auth (/api/
 
 Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o utilizador por email (best-effort, fila de notificações).
 
-## 6. Rate limiting, sess?es e pol?tica de senha
+## 6. M?dulo Organizations (`/organizations` e `/admin/organizations`)
+
+`OrganizationsModule` complementa o Better Auth organization plugin com regras de neg?cio, auditoria e perfis por tipo.
+
+### Tipos e pap?is
+- Tipos: `ADVERTISER`, `FLEET_PARTNER`.
+- Pap?is de membro: `owner`, `admin`, `campaign_manager`, `billing_manager`, `fleet_supervisor`, `viewer`.
+- Compatibilidade tipo?papel ? validada na camada Nest e nos hooks Better Auth.
+
+### Self-service (`/organizations/:id`, membro autenticado; owner/admin para gest?o)
+- `GET /organizations/:id` ? detalhe, membros, convites pendentes, onboarding.
+- `PATCH /organizations/:id` ? dados comuns (step-up).
+- `PUT /organizations/:id/profile` ? perfil comum + perfil por tipo (step-up).
+- `GET /organizations/:id/profile` ? perfil comum + advertiser/fleet profile; payout mascarado.
+- `PUT /organizations/:id/advertiser/billing-profile` ? billing profile ADVERTISER (step-up).
+- `PUT /organizations/:id/fleet/payout-profile` ? payout profile FLEET_PARTNER (step-up; estado interno `PENDING_VERIFICATION`, sem integra??o de payout real).
+- `POST /organizations/:id/logo/uploads|confirm` / `DELETE /organizations/:id/logo` ? logo via R2 (512x512 JPEG), requer R2/URL p?blica.
+- `GET/PATCH/DELETE /organizations/:id/members...` ? listar/convidar/alterar role/remover membros.
+- `POST /organizations/:id/ownership/transfer` ? transfer?ncia de owner (step-up, owner ?nico protegido).
+- `GET /organizations/:id/invitations` + `cancel/resend`.
+
+### Administra??o (`/admin/organizations`, ADMIN)
+- `GET /admin/organizations` ? filtros `type`, `status`, `search`, pagina??o/ordena??o.
+- `GET/PATCH /admin/organizations/:id`
+- `POST /admin/organizations/:id/suspend|unsuspend|soft-delete|restore` (soft-delete liberta slug).
+
+Muta??es sens?veis exigem step-up/rate limit e registam `AuditLog` (`org.*`).
+
+## 7. Rate limiting, sess?es e pol?tica de senha
 
 - Global: `RedisThrottlerGuard` (depois do `BetterAuthModule`) conta por `user.id` quando autenticado ou por IP an?nimo, com contadores em Redis (`RedisThrottlerStorage`), limite por omiss?o 100 pedidos / 60 s.
 - Espec?fico (Nest `@Throttle`): limites mais baixos em muta??es sens?veis de `/users/me` e `/admin/users` (senha/email/link/unlink/sess?es/avatar/delete/ban/role/restore/etc.).
@@ -106,6 +134,6 @@ Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o u
 - Password policy: min 8, max 128, pelo menos 1 letra e 1 n?mero; `revokeSessionsOnPasswordReset=true`.
 - `/health` e `/ready` usam `@SkipThrottle()`. `helmet()` protege cabe?alhos HTTP e `app.enableCors()` usa `TRUSTED_ORIGINS`.
 
-## 7. Testes
+## 8. Testes
 
 src/auth/access-control/access-control.spec.ts cobre as permissões globais e de organização, incluindo a matriz de compatibilidade.

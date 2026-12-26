@@ -14,6 +14,9 @@ import { Throttle } from '@nestjs/throttler';
 import { toWebHeaders } from '../users/http-headers.js';
 import { OrganizationsService } from './organizations.service.js';
 import {
+	confirmOrgLogoSchema,
+	createOrgLogoUploadSchema,
+	deleteOrgLogoSchema,
 	inviteMemberSchema,
 	orgIdParamSchema,
 	orgInvitationParamSchema,
@@ -22,11 +25,15 @@ import {
 	transferOwnershipSchema,
 	updateMemberRoleSchema,
 	updateOrganizationSchema,
+	upsertAdvertiserBillingProfileSchema,
+	upsertFleetPayoutProfileSchema,
 	upsertOrganizationProfileSchema,
 	type InviteMemberInput,
 	type TransferOwnershipInput,
 	type UpdateMemberRoleInput,
 	type UpdateOrganizationInput,
+	type UpsertAdvertiserBillingProfileInput,
+	type UpsertFleetPayoutProfileInput,
 	type UpsertOrganizationProfileInput,
 } from './organizations.schemas.js';
 
@@ -64,6 +71,60 @@ export class OrganizationsController {
 		);
 	}
 
+	@Post(':id/logo/uploads')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
+	createLogoUpload(
+		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Body({ schema: createOrgLogoUploadSchema })
+		body: {
+			filename: string;
+			mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+			fileSizeBytes: number;
+		},
+		@Session() session: UserSession,
+	) {
+		return this.organizations.createLogoUpload(
+			params.id,
+			session.user.id,
+			body.filename,
+			body.mimeType,
+			body.fileSizeBytes,
+		);
+	}
+
+	@Post(':id/logo/confirm')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
+	confirmLogo(
+		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Body({ schema: confirmOrgLogoSchema })
+		body: { key: string; currentPassword?: string },
+		@Session() session: UserSession,
+	) {
+		return this.organizations.confirmLogo(
+			params.id,
+			session.user.id,
+			body.key,
+			session.session.createdAt,
+			body.currentPassword,
+		);
+	}
+
+	@Delete(':id/logo')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
+	deleteLogo(
+		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Body({ schema: deleteOrgLogoSchema })
+		body: { currentPassword?: string },
+		@Session() session: UserSession,
+	) {
+		return this.organizations.deleteLogo(
+			params.id,
+			session.user.id,
+			session.session.createdAt,
+			body.currentPassword,
+		);
+	}
+
 	@Put(':id/profile')
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	upsertProfile(
@@ -73,6 +134,50 @@ export class OrganizationsController {
 		@Session() session: UserSession,
 	) {
 		return this.organizations.upsertOrganizationProfile(
+			params.id,
+			session.user.id,
+			body,
+			session.session.createdAt,
+		);
+	}
+
+	@Get(':id/profile')
+	getProfile(
+		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+	) {
+		return this.organizations.getOrganizationProfile(
+			params.id,
+			session.user.id,
+			(session.user as any).role,
+		);
+	}
+
+	@Put(':id/advertiser/billing-profile')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	upsertAdvertiserBillingProfile(
+		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Body({ schema: upsertAdvertiserBillingProfileSchema })
+		body: UpsertAdvertiserBillingProfileInput,
+		@Session() session: UserSession,
+	) {
+		return this.organizations.upsertAdvertiserBillingProfile(
+			params.id,
+			session.user.id,
+			body,
+			session.session.createdAt,
+		);
+	}
+
+	@Put(':id/fleet/payout-profile')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	upsertFleetPayoutProfile(
+		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Body({ schema: upsertFleetPayoutProfileSchema })
+		body: UpsertFleetPayoutProfileInput,
+		@Session() session: UserSession,
+	) {
+		return this.organizations.upsertFleetPayoutProfile(
 			params.id,
 			session.user.id,
 			body,

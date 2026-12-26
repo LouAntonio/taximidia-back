@@ -741,6 +741,13 @@ export class MediaService {
 				for (const row of avatarRows) {
 					if (row.avatarKey) referencedKeys.add(row.avatarKey);
 				}
+				const orgLogoRows = await this.prisma.organization.findMany({
+					where: { logoKey: { in: keys } },
+					select: { logoKey: true },
+				});
+				for (const row of orgLogoRows) {
+					if (row.logoKey) referencedKeys.add(row.logoKey);
+				}
 				for (const row of referenced) {
 					referencedKeys.add(row.storageKey);
 					if (row.rawStorageKey)

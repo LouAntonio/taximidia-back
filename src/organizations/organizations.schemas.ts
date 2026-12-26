@@ -63,6 +63,28 @@ const fleetProfileSchema = z.object({
 	notes: z.string().trim().max(1000).optional().nullable(),
 });
 
+export const ORG_LOGO_MAX_BYTES = 5 * 1024 * 1024;
+export const orgLogoUploadMimeTypes = [
+	'image/jpeg',
+	'image/png',
+	'image/webp',
+] as const;
+
+export const createOrgLogoUploadSchema = z.object({
+	filename: z.string().trim().min(1).max(255),
+	mimeType: z.enum(orgLogoUploadMimeTypes),
+	fileSizeBytes: z.number().int().positive().max(ORG_LOGO_MAX_BYTES),
+});
+
+export const confirmOrgLogoSchema = z.object({
+	key: z.string().trim().min(1).max(512),
+	currentPassword: passwordStepUpSchema,
+});
+
+export const deleteOrgLogoSchema = z.object({
+	currentPassword: passwordStepUpSchema,
+});
+
 export const upsertOrganizationProfileSchema = z.object({
 	billingEmail: z.email().optional().nullable(),
 	phone: z.string().trim().max(40).optional().nullable(),
@@ -138,4 +160,42 @@ export type ListOrganizationsAdminQuery = z.infer<
 >;
 export type AdminUpdateOrganizationInput = z.infer<
 	typeof adminUpdateOrganizationSchema
+>;
+
+export const upsertAdvertiserBillingProfileSchema = z.object({
+	legalName: z.string().trim().min(2).max(160),
+	taxId: z.string().trim().min(4).max(60),
+	billingEmail: z.email(),
+	phone: z.string().trim().max(40).optional().nullable(),
+	address: z.string().trim().min(3).max(255),
+	city: z.string().trim().min(2).max(120),
+	country: z.string().trim().length(2).default('AO'),
+	poNumber: z.string().trim().max(80).optional().nullable(),
+	invoiceNotes: z.string().trim().max(1000).optional().nullable(),
+	currentPassword: passwordStepUpSchema,
+});
+
+export const upsertFleetPayoutProfileSchema = z.object({
+	legalName: z.string().trim().min(2).max(160),
+	taxId: z.string().trim().min(4).max(60),
+	contactEmail: z.email().optional().nullable(),
+	phone: z.string().trim().max(40).optional().nullable(),
+	address: z.string().trim().max(255).optional().nullable(),
+	city: z.string().trim().max(120).optional().nullable(),
+	country: z.string().trim().length(2).default('AO'),
+	payoutMethod: z
+		.enum(['BANK', 'MULTICAIXA', 'MOBILE_MONEY'])
+		.default('BANK'),
+	payoutBeneficiaryName: z.string().trim().min(2).max(160),
+	payoutAccountNumber: z.string().trim().min(3).max(80),
+	payoutBankName: z.string().trim().max(120).optional().nullable(),
+	payoutNotes: z.string().trim().max(1000).optional().nullable(),
+	currentPassword: passwordStepUpSchema,
+});
+
+export type UpsertAdvertiserBillingProfileInput = z.infer<
+	typeof upsertAdvertiserBillingProfileSchema
+>;
+export type UpsertFleetPayoutProfileInput = z.infer<
+	typeof upsertFleetPayoutProfileSchema
 >;

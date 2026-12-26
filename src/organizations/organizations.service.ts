@@ -6,12 +6,18 @@ import {
 	Injectable,
 	NotFoundException,
 } from '@nestjs/common';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import { verifyPassword } from 'better-auth/crypto';
+import sharp from 'sharp';
 import { AuditService } from '../audit/audit.service.js';
 import type { Auth } from '../auth/auth.js';
 import { isMemberRoleAllowedForOrganizationType } from '../auth/access-control/index.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { generateUuidV7 } from '../common/ids.js';
+import { R2StorageService } from '../media/r2.storage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
 	AdminUpdateOrganizationInput,
@@ -35,6 +41,7 @@ export class OrganizationsService {
 		private readonly prisma: PrismaService,
 		private readonly auth: AuthService<Auth>,
 		private readonly audit: AuditService,
+		private readonly r2: R2StorageService,
 	) {}
 
 	private async callAuth<T>(fn: () => Promise<T>): Promise<T> {
@@ -758,6 +765,320 @@ export class OrganizationsService {
 				canViewReports: true,
 			},
 		};
+	}
+
+	private assertLogoR2(): void {
+		if (!this.r2.isConfigured || !this.r2.publicUrl('logo-probe')) {
+			throw new HttpException(
+				{
+					statusCode: 503,
+					message:
+						'Logo requer R2 configurado com URL p?blica (R2_PUBLIC_BASE_URL)',
+				},
+				503,
+			);
+		}
+	}
+
+	async createLogoUpload(
+		orgId: string,
+		actorUserId: string,
+		_filename: string,
+		mimeType: 'image/jpeg' | 'image/png' | 'image/webp',
+		_fileSizeBytes: number,
+	) {
+		this.assertLogoR2();
+		const org = await this.requireActiveOrg(orgId);
+		await this.requireOrgManager(orgId, actorUserId);
+		const ext =
+			{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[
+				mimeType
+			] ?? 'jpg';
+		const key = `org-logos/${org.id}/${generateUuidV7()}.${ext}`;
+		const presigned = await this.r2.createPresignedPut(key, mimeType);
+		return {
+			logoKey: key,
+			uploadUrl: presigned.url,
+			expiresIn: presigned.expiresIn,
+		};
+	}
+
+	async confirmLogo(
+		orgId: string,
+		actorUserId: string,
+		key: string,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
+	) {
+		this.assertLogoR2();
+		await this.requireStepUp(
+			actorUserId,
+			sessionCreatedAt,
+			currentPassword,
+		);
+		const org = await this.requireActiveOrg(orgId);
+		await this.requireOrgManager(orgId, actorUserId);
+		const prefix = `org-logos/${orgId}/`;
+		if (!key.startsWith(prefix) || key.includes('..')) {
+			throw new BadRequestException(
+				'Chave de logo inv?lida para esta organiza??o',
+			);
+		}
+		const head = await this.r2.headObject('raw', key);
+		if (!head)
+			throw new BadRequestException('Ficheiro ainda n?o est? no R2');
+		if (head.contentLength > 5 * 1024 * 1024)
+			throw new BadRequestException('Logo excede o limite de 5 MB');
+		const contentType = head.contentType
+			?.split(';')[0]
+			?.trim()
+			.toLowerCase();
+		if (
+			!contentType ||
+			!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)
+		) {
+			throw new BadRequestException('Logo tem de ser JPEG, PNG ou WebP');
+		}
+		const workDir = await mkdtemp(join(tmpdir(), 'taximidia-org-logo-'));
+		let readyKey: string;
+		try {
+			const inputPath = join(workDir, 'source');
+			await this.r2.downloadToFile(
+				'raw',
+				key,
+				inputPath,
+				5 * 1024 * 1024,
+			);
+			const processed = await sharp(inputPath, { failOn: 'error' })
+				.resize(512, 512, { fit: 'cover' })
+				.jpeg({ quality: 85, mozjpeg: true })
+				.toBuffer();
+			readyKey = `org-logos/${orgId}/${generateUuidV7()}.jpg`;
+			await this.r2.putObject('ready', readyKey, processed, 'image/jpeg');
+		} finally {
+			await rm(workDir, { recursive: true, force: true });
+		}
+		const updated = await this.prisma.organization.update({
+			where: { id: orgId },
+			data: { logoKey: readyKey, logo: this.r2.publicUrl(readyKey) },
+			include: {
+				_count: { select: { members: true, invitations: true } },
+			},
+		});
+		await this.r2.deleteObjects('raw', [key]).catch(() => undefined);
+		if (org.logoKey && org.logoKey !== readyKey) {
+			await this.r2
+				.deleteObjects('ready', [org.logoKey])
+				.catch(() => undefined);
+		}
+		await this.record('org.logoUpdated', actorUserId, orgId, {
+			logoKey: readyKey,
+		});
+		return this.presentOrg(updated);
+	}
+
+	async deleteLogo(
+		orgId: string,
+		actorUserId: string,
+		sessionCreatedAt: Date | string,
+		currentPassword?: string,
+	) {
+		this.assertLogoR2();
+		await this.requireStepUp(
+			actorUserId,
+			sessionCreatedAt,
+			currentPassword,
+		);
+		const org = await this.requireActiveOrg(orgId);
+		await this.requireOrgManager(orgId, actorUserId);
+		if (org.logoKey) {
+			await this.r2
+				.deleteObjects('ready', [org.logoKey])
+				.catch(() => undefined);
+		}
+		const updated = await this.prisma.organization.update({
+			where: { id: orgId },
+			data: { logoKey: null, logo: null },
+			include: {
+				_count: { select: { members: true, invitations: true } },
+			},
+		});
+		await this.record('org.logoDeleted', actorUserId, orgId, {
+			hadLogoKey: Boolean(org.logoKey),
+		});
+		return this.presentOrg(updated);
+	}
+
+	private maskAccount(value: string) {
+		const trimmed = value.trim();
+		if (trimmed.length <= 4) return '****';
+		return `${'*'.repeat(Math.max(0, trimmed.length - 4))}${trimmed.slice(-4)}`;
+	}
+
+	async getOrganizationProfile(
+		orgId: string,
+		userId: string,
+		userRole?: string | null,
+	) {
+		const org = await this.requireOrg(orgId);
+		if (!this.isGlobalAdmin(userRole))
+			await this.requireMembership(orgId, userId);
+		const profile = (org.profile ?? {}) as Record<string, any>;
+		const payout = profile.fleetPayout as Record<string, any> | undefined;
+		return {
+			organizationId: org.id,
+			type: org.type,
+			common: {
+				name: org.name,
+				slug: org.slug,
+				billingEmail: org.billingEmail,
+				phone: org.phone,
+				taxId: org.taxId,
+				address: org.address,
+				city: org.city,
+				country: org.country,
+			},
+			advertiserProfile: profile.advertiserProfile ?? null,
+			advertiserBilling: profile.advertiserBilling ?? null,
+			fleetProfile: profile.fleetProfile ?? null,
+			fleetPayout: payout
+				? {
+						...payout,
+						payoutAccountNumberMasked: this.maskAccount(
+							String(payout.payoutAccountNumber ?? ''),
+						),
+						payoutAccountNumber: undefined,
+					}
+				: null,
+			onboarding: this.computeOnboarding(org),
+		};
+	}
+
+	async upsertAdvertiserBillingProfile(
+		orgId: string,
+		actorUserId: string,
+		input: any,
+		sessionCreatedAt: Date | string,
+	) {
+		await this.requireStepUp(
+			actorUserId,
+			sessionCreatedAt,
+			input.currentPassword,
+		);
+		const org = await this.requireActiveOrg(orgId);
+		await this.requireOrgManager(orgId, actorUserId);
+		if (org.type !== 'ADVERTISER')
+			throw new BadRequestException(
+				'Perfil de fatura??o ? apenas para ADVERTISER',
+			);
+		const currentProfile = (org.profile ?? {}) as Record<string, unknown>;
+		const advertiserBilling = {
+			legalName: input.legalName,
+			taxId: input.taxId,
+			billingEmail: input.billingEmail,
+			phone: input.phone ?? null,
+			address: input.address,
+			city: input.city,
+			country: input.country,
+			poNumber: input.poNumber ?? null,
+			invoiceNotes: input.invoiceNotes ?? null,
+			updatedAt: new Date().toISOString(),
+		};
+		const prevAdvertiser = (currentProfile.advertiserProfile ?? {}) as Record<string, unknown>;
+		const nextProfile = {
+			...currentProfile,
+			advertiserBilling,
+			advertiserProfile: {
+				...prevAdvertiser,
+				companyName: input.legalName,
+			},
+		};
+		await this.prisma.organization.update({
+			where: { id: orgId },
+			data: {
+				taxId: input.taxId,
+				billingEmail: input.billingEmail,
+				phone: input.phone ?? org.phone,
+				address: input.address,
+				city: input.city,
+				country: input.country,
+				profile: nextProfile as any,
+				onboardingCompletedAt: org.onboardingCompletedAt ?? new Date(),
+			},
+			include: {
+				_count: { select: { members: true, invitations: true } },
+			},
+		});
+		await this.record('org.billingProfileUpdated', actorUserId, orgId, {
+			type: org.type,
+		});
+		return this.getOrganizationProfile(orgId, actorUserId);
+	}
+
+	async upsertFleetPayoutProfile(
+		orgId: string,
+		actorUserId: string,
+		input: any,
+		sessionCreatedAt: Date | string,
+	) {
+		await this.requireStepUp(
+			actorUserId,
+			sessionCreatedAt,
+			input.currentPassword,
+		);
+		const org = await this.requireActiveOrg(orgId);
+		await this.requireOrgManager(orgId, actorUserId);
+		if (org.type !== 'FLEET_PARTNER')
+			throw new BadRequestException(
+				'Perfil de payout ? apenas para FLEET_PARTNER',
+			);
+		const currentProfile = (org.profile ?? {}) as Record<string, unknown>;
+		const fleetPayout = {
+			legalName: input.legalName,
+			taxId: input.taxId,
+			contactEmail: input.contactEmail ?? null,
+			phone: input.phone ?? null,
+			address: input.address ?? null,
+			city: input.city ?? null,
+			country: input.country,
+			payoutMethod: input.payoutMethod,
+			payoutBeneficiaryName: input.payoutBeneficiaryName,
+			payoutAccountNumber: input.payoutAccountNumber,
+			payoutBankName: input.payoutBankName ?? null,
+			payoutNotes: input.payoutNotes ?? null,
+			verificationStatus: 'PENDING_VERIFICATION',
+			updatedAt: new Date().toISOString(),
+		};
+		const prevFleet = (currentProfile.fleetProfile ?? {}) as Record<string, unknown>;
+		const nextProfile = {
+			...currentProfile,
+			fleetPayout,
+			fleetProfile: {
+				...prevFleet,
+				operatorName: input.legalName,
+			},
+		};
+		await this.prisma.organization.update({
+			where: { id: orgId },
+			data: {
+				taxId: input.taxId,
+				billingEmail: input.contactEmail ?? org.billingEmail,
+				phone: input.phone ?? org.phone,
+				address: input.address ?? org.address,
+				city: input.city ?? org.city,
+				country: input.country,
+				profile: nextProfile as any,
+				onboardingCompletedAt: org.onboardingCompletedAt ?? new Date(),
+			},
+			include: {
+				_count: { select: { members: true, invitations: true } },
+			},
+		});
+		await this.record('org.payoutProfileUpdated', actorUserId, orgId, {
+			type: org.type,
+			payoutMethod: input.payoutMethod,
+		});
+		return this.getOrganizationProfile(orgId, actorUserId);
 	}
 
 	// ------------------------------------------------------------------- admin

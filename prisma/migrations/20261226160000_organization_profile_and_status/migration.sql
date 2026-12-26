@@ -1,4 +1,4 @@
-﻿-- AlterTable
+-- AlterTable
 ALTER TABLE "public"."Organization"
 ADD COLUMN "billingEmail" TEXT,
 ADD COLUMN "phone" TEXT,
