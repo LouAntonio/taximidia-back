@@ -19,15 +19,24 @@ Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `Ca
 | `POSTGRES_USER` | Não | `taximidia` | `docker-compose.yml` |
 | `POSTGRES_PASSWORD` | Não | `taximidia` | `docker-compose.yml` |
 | `POSTGRES_DB` | Não | `taximidia` | `docker-compose.yml` |
-| `DATABASE_URL` | **Sim** | — | URL `postgresql://` usada pelo `PrismaPg`, `prisma7.config.ts` e `auth.config.ts` |
-| `REDIS_URL` | Não | `redis://localhost:6379` | `ioredis` partilhado por BullMQ, rate limiting e health check |
+| `DATABASE_URL` | **Sim** | — | URL `postgresql://` usada pelo `PrismaPg`, `prisma.config.ts` e `auth.config.ts` |
+| `REDIS_PASSWORD` | Não | `taximidia` | Senha do Redis (`--requirepass` no `docker-compose.yml`) |
+| `REDIS_URL` | Não | `redis://:taximidia@localhost:6379` | `ioredis` para throttler/health e ligação própria do BullMQ |
 | `BETTER_AUTH_SECRET` | **Sim** (mín. 32 caracteres) | — | Segredo do Better Auth |
 | `BETTER_AUTH_URL` | **Sim** (URL) | — | `baseURL` do Better Auth |
 | `TRUSTED_ORIGINS` | Não | — | Lista separada por vírgulas; CORS em `src/main.ts` e `trustedOrigins` do Better Auth |
 | `GOOGLE_CLIENT_ID` | Não | — | Activa Google OAuth em `src/auth/auth.ts` (em conjunto com o secret) |
 | `GOOGLE_CLIENT_SECRET` | Não | — | Idem |
 | `RESEND_API_KEY` | Não | — | Activa envio real via Resend; sem chave os e-mails são apenas logados em dev |
-| `MAIL_FROM` | Não | `no-reply@taximidia.pt` | Remetente dos e-mails transaccionais |
+| `MAIL_FROM` | Não | `no-reply@taximidia.ao` | Remetente dos e-mails transaccionais |
+| `R2_ACCOUNT_ID` | Não | — | Conta Cloudflare R2; deriva `https://<account>.r2.cloudflarestorage.com` |
+| `R2_ACCESS_KEY_ID` | Não | — | Token de API R2 (permissões Object Read & Write nos buckets) |
+| `R2_SECRET_ACCESS_KEY` | Não | — | Segredo do token R2 |
+| `R2_ENDPOINT` | Não | derivado de `R2_ACCOUNT_ID` | Endpoint S3 personalizado |
+| `R2_RAW_BUCKET` | Não | `raw-uploads` | Bucket privado dos uploads Direct-to-R2 |
+| `R2_READY_BUCKET` | Não | `ready-media` | Bucket público via CDN (`240×80`, H.264/JPEG) |
+| `R2_PUBLIC_BASE_URL` | Não | — | Base URL do CDN usada em `MediaService` para `url` do criativo |
+| `R2_PRESIGN_EXPIRES_IN` | Não | `900` | Validade em segundos do URL presignado de PUT |
 | `CADDY_DOMAIN` | Não | `localhost` | Domínio servido pelo `Caddyfile` (TLS automático em produção) |
 | `OBSERVE_APP_KEY` | Não | — | Chave do NestJS Observe; sem ela não há telemetria |
 | `OBSERVE_APP_SECRET` | Não | — | Segredo do NestJS Observe |
@@ -36,13 +45,15 @@ Copiar `.env.example` para `.env` e preencher `BETTER_AUTH_SECRET` (ex.: `openss
 
 ## 3. Serviços locais & proxy
 
-`docker compose up -d` sobe `postgres` (PostGIS 17-3.5), `redis` (7-alpine com AOF), `api` (Dockerfile) e `caddy` (Caddyfile, porta 80/443). O `Caddyfile` encaminha para `taximidia-api:3000`, preserva `X-Request-Id`, usa `encode zstd gzip` e regista logs JSON.
+`docker compose up -d` sobe `postgres` (PostGIS 17-3.5), `redis` (7-alpine com AOF e `--requirepass`), `api` (Dockerfile) e `caddy` (Caddyfile, portas 80/443). Apenas o Caddy publica portas no `docker-compose.yml`; o `docker-compose.override.yml` abre `127.0.0.1:5432` e `127.0.0.1:6379` para desenvolvimento local, e na Contabo deve-se usar `COMPOSE_FILE=docker-compose.yml`. O `Caddyfile` limita o corpo dos pedidos a 15 MB, envia HSTS, encaminha para `taximidia-api:3000`, preserva `X-Request-Id`, usa `encode zstd gzip` e regista logs JSON.
 
 `/health` (liveness), `/ready` (Postgres + Redis + filas BullMQ) e `/admin/queues` (Bull Board protegido por `ADMIN`) estão disponíveis no mesmo servidor.
 
 ## 4. Bloco planeado (SD DT)
 
-`.env.example` mantém comentadas as variáveis dos serviços previstos no [SD DT](./01-system-design.md) e ainda não implementados: `MAPBOX_ACCESS_TOKEN`, `CLOUDFLARE_R2_*`, `BACKBLAZE_B2_*`, `MULTICAIXA_API_KEY`, `HEALTHCHECKS_IO_UUID`.
+`.env.example` mantém comentadas as variáveis dos serviços previstos no [SD DT](./01-system-design.md) e ainda não implementados: `MAPBOX_ACCESS_TOKEN`, `BACKBLAZE_B2_*`, `MULTICAIXA_API_KEY`, `HEALTHCHECKS_IO_UUID`.
+
+Sem `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`, os endpoints de upload em `MediaModule` devolvem `503 Service Unavailable`.
 
 ## 5. NestJS Observe
 
