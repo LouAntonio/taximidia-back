@@ -9,6 +9,7 @@ import { AppService } from './app.service';
 import { AuditModule } from './audit/audit.module.js';
 import { BetterAuthModule } from './auth/auth.module.js';
 import { CommonModule } from './common/common.module.js';
+import { FleetModule } from './fleet/fleet.module.js';
 import { type Env, validateEnv } from './config/env.validation.js';
 import { GeoModule } from './geo/geo.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -48,6 +49,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		AuditModule,
 		GeoModule,
 		ZonesModule,
+		FleetModule,
 		BetterAuthModule,
 		QueuesModule,
 		// Depois do BetterAuthModule para o tracker ver request.user.
