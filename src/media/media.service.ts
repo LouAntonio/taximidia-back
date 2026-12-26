@@ -734,6 +734,13 @@ export class MediaService {
 					},
 				});
 				const referencedKeys = new Set<string>();
+				const avatarRows = await this.prisma.user.findMany({
+					where: { avatarKey: { in: keys } },
+					select: { avatarKey: true },
+				});
+				for (const row of avatarRows) {
+					if (row.avatarKey) referencedKeys.add(row.avatarKey);
+				}
 				for (const row of referenced) {
 					referencedKeys.add(row.storageKey);
 					if (row.rawStorageKey)

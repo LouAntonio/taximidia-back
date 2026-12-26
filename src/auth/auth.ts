@@ -13,6 +13,7 @@ import {
 	isMemberRoleAllowedForOrganizationType,
 } from './access-control/index.js';
 import { createHash } from 'node:crypto';
+import type { AuditService } from '../audit/audit.service.js';
 import { generateUuidV7 } from '../common/ids.js';
 import type { NotificationsService } from '../notifications/notifications.service.js';
 
@@ -20,11 +21,37 @@ export function createAuth(
 	prisma: PrismaClient,
 	config: ConfigService<Env, true>,
 	notifications?: Pick<NotificationsService, 'enqueueEmail'>,
+	audit?: Pick<AuditService, 'record'>,
 ) {
 	const googleClientId = config.get('GOOGLE_CLIENT_ID', { infer: true });
 	const googleClientSecret = config.get('GOOGLE_CLIENT_SECRET', {
 		infer: true,
 	});
+
+	// E-mails de auth via fila Resend (mesmo padrão do magic link); sem
+	// notificações (CLI) ficam apenas registados no log.
+	const sendAuthEmail = async (
+		to: string,
+		subject: string,
+		text: string,
+		html: string,
+		seed: string,
+	) => {
+		if (!notifications) {
+			console.warn(
+				`[auth-email] Notificações não ligadas; para ${to}: ${text}`,
+			);
+			return;
+		}
+		const jobId = createHash('sha256')
+			.update(seed)
+			.digest('hex')
+			.slice(0, 24);
+		await notifications.enqueueEmail(
+			{ to, subject, text, html },
+			`auth-email-${jobId}`,
+		);
+	};
 
 	return betterAuth({
 		database: prismaAdapter(prisma, { provider: 'postgresql' }),
@@ -36,7 +63,56 @@ export function createAuth(
 				?.split(',')
 				.map((origin) => origin.trim())
 				.filter(Boolean) ?? [],
-		emailAndPassword: { enabled: true },
+		// Verificação obrigatória para contas email/password (Google fica fora:
+		// o provedor já atesta o email). sendOnSignIn reenvia para quem
+		// ainda não verificou.
+		emailVerification: {
+			sendOnSignIn: true,
+			sendVerificationEmail: async ({ user, url }) => {
+				await sendAuthEmail(
+					user.email,
+					'TaxiMidia — confirma a tua conta',
+					`Confirma o teu email: ${url}`,
+					`<p>Confirma o teu email para activar a conta TaxiMidia:</p><p><a href="${url}">Confirmar email</a></p>`,
+					`verify:${url}`,
+				);
+			},
+		},
+		emailAndPassword: {
+			enabled: true,
+			requireEmailVerification: true,
+			sendResetPassword: async ({ user, url }) => {
+				await sendAuthEmail(
+					user.email,
+					'TaxiMidia — redefine a tua senha',
+					`Redefine a tua senha: ${url}`,
+					`<p>Redefine a tua senha TaxiMidia:</p><p><a href="${url}">Redefinir senha</a></p>`,
+					`reset:${url}`,
+				);
+			},
+			onPasswordReset: async ({ user }) => {
+				await audit
+					?.record({
+						actorUserId: user.id,
+						action: 'user.passwordResetCompleted',
+						targetType: 'User',
+						targetId: user.id,
+					})
+					.catch(() => undefined);
+				await sendAuthEmail(
+					user.email,
+					'TaxiMidia — senha alterada',
+					'A tua senha TaxiMidia foi alterada através de um reset.',
+					'<p>A tua senha TaxiMidia foi alterada.</p><p>Se não foste tu, contacta o suporte de imediato.</p>',
+					`reset-done:${user.id}:${Date.now()}`,
+				);
+			},
+		},
+		account: {
+			// Link explícito do Google (ou match de email verificado); sem
+			// trustedProviders, não há link forçado pelo provedor.
+			accountLinking: { enabled: true },
+		},
 		socialProviders:
 			googleClientId && googleClientSecret
 				? {
@@ -56,6 +132,8 @@ export function createAuth(
 			cookieCache: { enabled: false },
 		},
 		user: {
+			// Mudança de email com confirmação para o novo endereço.
+			changeEmail: { enabled: true },
 			additionalFields: {
 				role: {
 					type: [

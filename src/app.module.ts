@@ -19,6 +19,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
+import { UsersModule } from './users/users.module.js';
 import { ZonesModule } from './zones/zones.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -53,6 +54,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		FleetModule,
 		MediaModule,
 		BetterAuthModule,
+		UsersModule,
 		QueuesModule,
 		// Depois do BetterAuthModule para o tracker ver request.user.
 		ThrottlingModule,
