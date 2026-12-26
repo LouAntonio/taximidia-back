@@ -100,7 +100,7 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
 | **Mapbox GL JS + `mapbox-gl-draw`** | Renderização vetorial de Luanda, seleção interativa de zonas para anunciantes, Geocoding de endereços e editor de polígonos GeoJSON no Backoffice. |
 | **NestJS (Express) + Zod** | Backend modular (`Auth`, `Zones`, `Media`, `Fleet`, `Campaigns`, `Huidu`, `Billing`, `Notifications`, `Audit`); validação com `StandardSchemaValidationPipe`; proteção com `helmet` e `@nestjs/throttler`. |
 | **Better Auth** | Sessões, OTP/E-mail via Resend, plugin **Organizations** (`ADVERTISER`, `FLEET_PARTNER`) e plugin **Admin/Roles**; geração de IDs UUIDv7. |
-| **PostgreSQL + PostGIS + Prisma 7** | Imagem `postgis/postgis:17-3.5` em dev (`16-3.4` previsto no SD original). Configurado via `prisma7.config.ts` (`@prisma/adapter-pg`, `pg`) e `prisma/schema.prisma`. Guarda negócio, geometrias `GIST` (mantidas por triggers), `AuditLog`, IDs `UUID` (UUIDv7) e `deletedAt` nas entidades de domínio. |
+| **PostgreSQL + PostGIS + Prisma 7** | Imagem `postgis/postgis:17-3.5` em dev (`16-3.4` previsto no SD original). Configurado via `prisma.config.ts` (`@prisma/adapter-pg`, `pg`) e `prisma/schema.prisma`. Guarda negócio, geometrias `GIST` (mantidas por triggers), `AuditLog`, IDs `UUID` (UUIDv7) e `deletedAt` nas entidades de domínio. |
 | **Redis + Redis GEO + BullMQ** | **Redis** guarda telemetria quente e coordenadas `GEOADD`/`GEOSEARCH`. **BullMQ** gere filas (`media-transcode`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`). |
 | **FFmpeg (`execa`) + Sharp** | Worker BullMQ executa binários `ffmpeg`/`ffprobe` via **`execa`** (sem `fluent-ffmpeg`) para vídeos `240×80` + **`sharp`** para imagens + `node:crypto` para `MD5`. |
 

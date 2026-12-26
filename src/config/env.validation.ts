@@ -5,7 +5,8 @@ export const envSchema = z.object({
 	// Timezone obrigatório em todo o projecto (API, logs, crons, Postgres, Caddy).
 	TZ: z.literal('Africa/Luanda').default('Africa/Luanda'),
 	DATABASE_URL: z.url({ protocol: /^postgresql$/ }),
-	REDIS_URL: z.string().default('redis://localhost:6379'),
+	REDIS_PASSWORD: z.string().min(1).default('taximidia'),
+	REDIS_URL: z.string().default('redis://:taximidia@localhost:6379'),
 	BETTER_AUTH_SECRET: z.string().min(32),
 	BETTER_AUTH_URL: z.url(),
 	TRUSTED_ORIGINS: z.string().optional(),
