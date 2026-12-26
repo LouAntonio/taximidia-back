@@ -6,6 +6,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AuditModule } from './audit/audit.module.js';
 import { BetterAuthModule } from './auth/auth.module.js';
 import { CommonModule } from './common/common.module.js';
 import { type Env, validateEnv } from './config/env.validation.js';
@@ -43,6 +44,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		PrismaModule,
 		ScheduleModule.forRoot(),
 		CommonModule,
+		AuditModule,
 		GeoModule,
 		BetterAuthModule,
 		QueuesModule,

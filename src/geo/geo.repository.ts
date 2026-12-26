@@ -16,6 +16,23 @@ export interface ZoneBoundary {
 	slug: string;
 }
 
+export interface ZoneInsert extends ZoneBoundary {
+	city: string;
+	colorHex: string | null;
+	dailyPriceCents: number | null;
+	geojson: unknown;
+}
+
+export interface CreateZoneParams {
+	name: string;
+	slug: string;
+	city?: string;
+	type?: 'CITY' | 'AIRPORT_CORRIDOR' | 'COMMERCIAL' | 'CUSTOM';
+	colorHex?: string;
+	dailyPriceCents?: number;
+	boundaryGeoJson: string;
+}
+
 @Injectable()
 export class GeoRepository {
 	constructor(private readonly prisma: PrismaService) {}
@@ -96,5 +113,60 @@ export class GeoRepository {
 			throw new BadRequestException('Invalid polygon GeoJSON');
 		}
 		return zone;
+	}
+
+	/** Insere uma zona GeoJSON completa; o trigger zone_geojson_sync mantém geojson actualizado. */
+	async insertZone(params: CreateZoneParams): Promise<ZoneInsert> {
+		const rows = await this.prisma.$queryRaw<ZoneInsert[]>`
+			WITH candidate AS (
+				SELECT ST_SetSRID(ST_GeomFromGeoJSON(${params.boundaryGeoJson}), 4326) AS geom
+			)
+			INSERT INTO "Zone" (
+				"id", "name", "slug", "type", "city", "colorHex", "dailyPriceCents",
+				"boundary", "createdAt", "updatedAt"
+			)
+			SELECT
+				${generateUuidV7()}::uuid,
+				${params.name},
+				${params.slug},
+				${params.type ?? 'CUSTOM'}::"ZoneType",
+				${params.city ?? 'Luanda'},
+				${params.colorHex ?? null},
+				${params.dailyPriceCents ?? null},
+				candidate.geom,
+				NOW(),
+				NOW()
+			FROM candidate
+			WHERE ST_IsValid(candidate.geom)
+				AND GeometryType(candidate.geom) = 'POLYGON'
+			RETURNING
+				"id", "name", "slug", "city", "colorHex", "dailyPriceCents", "geojson"
+		`;
+		const zone = rows[0];
+		if (!zone) {
+			throw new BadRequestException('Invalid polygon GeoJSON');
+		}
+		return zone;
+	}
+
+	/** Actualiza o polígono de uma zona validando-o no PostGIS. */
+	async updateZoneBoundary(
+		id: string,
+		boundaryGeoJson: string,
+	): Promise<boolean> {
+		const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+			WITH candidate AS (
+				SELECT ST_SetSRID(ST_GeomFromGeoJSON(${boundaryGeoJson}), 4326) AS geom
+			)
+			UPDATE "Zone" z
+			SET "boundary" = candidate.geom, "updatedAt" = NOW()
+			FROM candidate
+			WHERE z."id" = ${id}::uuid
+				AND z."deletedAt" IS NULL
+				AND ST_IsValid(candidate.geom)
+				AND GeometryType(candidate.geom) = 'POLYGON'
+			RETURNING z."id"
+		`;
+		return rows.length > 0;
 	}
 }
