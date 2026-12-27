@@ -1,6 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import type { JobsOptions, Queue } from 'bullmq';
+import { getRequestId } from '../common/request-context.js';
 import {
 	DOMAIN_QUEUES,
 	defaultJobOptions,
@@ -45,7 +46,16 @@ export class QueuesService {
 		data: T,
 		options: JobsOptions = {},
 	): Promise<void> {
-		await this.getQueue(queueName).add(jobName, data, {
+		const requestId = getRequestId();
+		const payload =
+			requestId &&
+			data !== null &&
+			typeof data === 'object' &&
+			!Array.isArray(data) &&
+			!('requestId' in data)
+				? { ...(data as Record<string, unknown>), requestId }
+				: data;
+		await this.getQueue(queueName).add(jobName, payload, {
 			...defaultJobOptions,
 			...options,
 		});
