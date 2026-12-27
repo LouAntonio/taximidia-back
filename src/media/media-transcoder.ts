@@ -49,6 +49,29 @@ export class MediaTranscoder {
 	): Promise<TranscodeResult> {
 		const scaleFilter = `scale=${MEDIA_WIDTH}:${MEDIA_HEIGHT}:force_original_aspect_ratio=increase,crop=${MEDIA_WIDTH}:${MEDIA_HEIGHT}`;
 
+		const streamProbe = await execa(
+			'ffprobe',
+			[
+				'-v',
+				'error',
+				'-select_streams',
+				'v:0',
+				'-show_entries',
+				'stream=codec_type',
+				'-of',
+				'default=noprint_wrappers=1:nokey=1',
+				inputPath,
+			],
+			{ timeout: 60_000 },
+		);
+		if (
+			!streamProbe.stdout
+				.split('\n')
+				.some((line) => line.trim() === 'video')
+		) {
+			throw new Error('Sem stream de vídeo válido');
+		}
+
 		const probe = await execa(
 			'ffprobe',
 			[
@@ -66,6 +89,9 @@ export class MediaTranscoder {
 			0,
 			Math.round(Number(probe.stdout) || 0),
 		);
+		if (durationSeconds > 120) {
+			throw new Error('Vídeo excede a duração máxima de 120 segundos');
+		}
 
 		await execa(
 			'ffmpeg',
@@ -130,7 +156,8 @@ export class MediaTranscoder {
 			{ x: number; y: number; width: number; height: number } | undefined,
 	): Promise<TranscodeResult> {
 		const bytes = await readFile(inputPath);
-		let pipeline = sharp(bytes, { failOn: 'error' });
+		// rotate() primeiro: aplica a orientação EXIF antes de qualquer recorte.
+		let pipeline = sharp(bytes, { failOn: 'error' }).rotate();
 		if (crop) {
 			pipeline = pipeline.extract({
 				left: Math.round(crop.x),

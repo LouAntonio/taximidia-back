@@ -153,8 +153,20 @@ export class MediaService {
 		},
 	>(creative: T): Promise<T & { url: string | null }> {
 		let url: string | null = null;
-		if (creative.readyStorageKey) {
-			url = this.r2.publicUrl(creative.readyStorageKey);
+		const readyKey =
+			creative.readyStorageKey ??
+			(creative.storageKey.startsWith('ready-media/')
+				? creative.storageKey
+				: null);
+		if (readyKey) {
+			url = this.r2.publicUrl(readyKey);
+			if (!url && this.r2.isConfigured) {
+				try {
+					url = await this.r2.createPresignedGet('ready', readyKey);
+				} catch {
+					url = null;
+				}
+			}
 		} else if (creative.rawStorageKey && this.r2.isConfigured) {
 			try {
 				url = await this.r2.createPresignedGet(
@@ -164,8 +176,6 @@ export class MediaService {
 			} catch {
 				url = null;
 			}
-		} else if (creative.storageKey.startsWith('ready-media/')) {
-			url = this.r2.publicUrl(creative.storageKey);
 		}
 		return { ...creative, url };
 	}
