@@ -468,7 +468,7 @@ export class UsersService {
 						logo: true,
 					},
 				},
-				user: { select: { id: true, name: true, email: true } },
+				inviter: { select: { id: true, name: true, email: true } },
 			},
 			orderBy: { expiresAt: 'asc' },
 		});
