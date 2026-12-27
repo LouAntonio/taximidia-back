@@ -46,7 +46,7 @@ export class AdminOrganizationsController {
 
 	@Get(':id')
 	@HttpCode(HttpStatus.OK)
-	getOne(@Param('id', { schema: orgIdParamSchema }) params: { id: string }) {
+	getOne(@Param({ schema: orgIdParamSchema }) params: { id: string }) {
 		return formatResponse(
 			HttpStatus.OK,
 			true,
@@ -59,7 +59,7 @@ export class AdminOrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	update(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: adminUpdateOrganizationSchema })
 		body: AdminUpdateOrganizationInput,
 		@Session() session: UserSession,
@@ -80,7 +80,7 @@ export class AdminOrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	suspend(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: suspendOrganizationSchema }) body: { reason?: string },
 		@Session() session: UserSession,
 	) {
@@ -100,7 +100,7 @@ export class AdminOrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	unsuspend(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -118,7 +118,7 @@ export class AdminOrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	softDelete(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -136,7 +136,7 @@ export class AdminOrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	restore(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(

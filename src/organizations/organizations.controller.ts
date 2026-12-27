@@ -51,7 +51,7 @@ export class OrganizationsController {
 	@Get(':id')
 	@HttpCode(HttpStatus.OK)
 	getOrganization(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -70,7 +70,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	updateOrganization(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: updateOrganizationSchema })
 		body: UpdateOrganizationInput,
 		@Session() session: UserSession,
@@ -92,7 +92,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.CREATED)
 	createLogoUpload(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: createOrgLogoUploadSchema })
 		body: {
 			filename: string;
@@ -119,7 +119,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	confirmLogo(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: confirmOrgLogoSchema })
 		body: { key: string; currentPassword?: string },
 		@Session() session: UserSession,
@@ -142,7 +142,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	deleteLogo(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: deleteOrgLogoSchema })
 		body: { currentPassword?: string },
 		@Session() session: UserSession,
@@ -164,7 +164,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	upsertProfile(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: upsertOrganizationProfileSchema })
 		body: UpsertOrganizationProfileInput,
 		@Session() session: UserSession,
@@ -185,7 +185,7 @@ export class OrganizationsController {
 	@Get(':id/profile')
 	@HttpCode(HttpStatus.OK)
 	getProfile(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -204,7 +204,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	upsertAdvertiserBillingProfile(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: upsertAdvertiserBillingProfileSchema })
 		body: UpsertAdvertiserBillingProfileInput,
 		@Session() session: UserSession,
@@ -226,7 +226,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	upsertFleetPayoutProfile(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: upsertFleetPayoutProfileSchema })
 		body: UpsertFleetPayoutProfileInput,
 		@Session() session: UserSession,
@@ -247,7 +247,7 @@ export class OrganizationsController {
 	@Get(':id/permissions')
 	@HttpCode(HttpStatus.OK)
 	getPermissions(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -264,7 +264,7 @@ export class OrganizationsController {
 	@Get(':id/members')
 	@HttpCode(HttpStatus.OK)
 	listMembers(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -283,7 +283,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.CREATED)
 	inviteMember(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: inviteMemberSchema }) body: InviteMemberInput,
 		@Session() session: UserSession,
 		@Headers() headers: RawHeaders,
@@ -356,7 +356,7 @@ export class OrganizationsController {
 	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	@HttpCode(HttpStatus.OK)
 	transferOwnership(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Body({ schema: transferOwnershipSchema }) body: TransferOwnershipInput,
 		@Session() session: UserSession,
 	) {
@@ -376,7 +376,7 @@ export class OrganizationsController {
 	@Get(':id/invitations')
 	@HttpCode(HttpStatus.OK)
 	listInvitations(
-		@Param('id', { schema: orgIdParamSchema }) params: { id: string },
+		@Param({ schema: orgIdParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(

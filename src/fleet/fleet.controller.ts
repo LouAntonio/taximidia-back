@@ -48,7 +48,7 @@ export class FleetController {
 
 	@Get('vehicles/:id')
 	findOneVehicle(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -82,7 +82,7 @@ export class FleetController {
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.OK)
 	updateVehicle(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Body({ schema: updateVehicleSchema }) body: UpdateVehicleInput,
 		@Session() session: UserSession,
 	) {
@@ -98,7 +98,7 @@ export class FleetController {
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.OK)
 	updateGps(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Body({ schema: updateGpsSchema })
 		body: { latitude: number; longitude: number; recordPosition: boolean },
 		@Session() session: UserSession,
@@ -115,7 +115,7 @@ export class FleetController {
 	@HttpCode(204)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	softDeleteVehicle(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		void this.fleet.softDeleteVehicle(params.id, session.user.id);
@@ -154,7 +154,7 @@ export class FleetController {
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.OK)
 	updateSimCard(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Body({ schema: updateSimCardSchema }) body: UpdateSimCardInput,
 		@Session() session: UserSession,
 	) {
@@ -170,7 +170,7 @@ export class FleetController {
 	@HttpCode(204)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	softDeleteSimCard(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		void this.fleet.softDeleteSimCard(params.id, session.user.id);
@@ -205,7 +205,7 @@ export class FleetController {
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.OK)
 	updateScreen(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Body({ schema: updateScreenSchema }) body: UpdateScreenInput,
 		@Session() session: UserSession,
 	) {
@@ -221,7 +221,7 @@ export class FleetController {
 	@HttpCode(204)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	softDeleteScreen(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		void this.fleet.softDeleteScreen(params.id, session.user.id);

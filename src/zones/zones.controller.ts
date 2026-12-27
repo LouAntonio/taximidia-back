@@ -34,13 +34,13 @@ export class ZonesController {
 	}
 
 	@Get(':id')
-	findOne(@Param('id', { schema: uuidParamSchema }) params: { id: string }) {
+	findOne(@Param({ schema: uuidParamSchema }) params: { id: string }) {
 		return this.zones.findOne(params.id);
 	}
 
 	@Get(':id/vehicles')
 	getVehicles(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 	) {
 		return this.zones.getVehicles(params.id);
 	}
@@ -57,7 +57,7 @@ export class ZonesController {
 	@Patch(':id')
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	update(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Body({ schema: updateZoneSchema }) body: UpdateZoneInput,
 		@Session() session: UserSession,
 	) {
@@ -68,7 +68,7 @@ export class ZonesController {
 	@HttpCode(204)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	remove(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return this.zones.remove(params.id, session.user.id);
@@ -77,7 +77,7 @@ export class ZonesController {
 	@Post(':id/vehicles')
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	assignVehicles(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Body({ schema: assignVehiclesSchema })
 		body: { vehicleIds: string[]; isPrimary?: boolean },
 		@Session() session: UserSession,
@@ -94,7 +94,7 @@ export class ZonesController {
 	@HttpCode(204)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	unassignVehicle(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Param('vehicleId', { schema: z.uuid() }) vehicleId: string,
 		@Session() session: UserSession,
 	) {

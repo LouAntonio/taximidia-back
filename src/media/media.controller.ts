@@ -44,7 +44,7 @@ export class MediaController {
 
 	@Post('uploads/:id/complete')
 	completeUpload(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -62,7 +62,7 @@ export class MediaController {
 
 	@Post('creatives/:id/retry')
 	retryProcessing(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -124,7 +124,7 @@ export class MediaController {
 
 	@Get('creatives/:id')
 	findOne(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		return formatResponse(
@@ -142,7 +142,7 @@ export class MediaController {
 	@Delete('creatives/:id')
 	@HttpCode(HttpStatus.OK)
 	softDelete(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
+		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
 		void this.media.softDelete(
