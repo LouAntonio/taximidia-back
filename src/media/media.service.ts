@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../audit/audit.service.js';
 import { generateUuidV7 } from '../common/ids.js';
+import { getRequestId } from '../common/request-context.js';
 import { withPrismaErrors } from '../common/prisma-errors.js';
 import type { Env } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -110,8 +111,15 @@ export class MediaService {
 		}
 		const organization = await this.prisma.organization.findUnique({
 			where: { id: organizationId },
-			select: { type: true, deletedAt: true },
+			select: { type: true, deletedAt: true, suspendedAt: true },
 		});
+		if (
+			organization &&
+			!organization.deletedAt &&
+			organization.suspendedAt
+		) {
+			throw new ForbiddenException('Organização suspensa');
+		}
 		if (
 			!organization ||
 			organization.deletedAt ||
@@ -399,7 +407,7 @@ export class MediaService {
 		actorUserId: string | null,
 		jobId = `transcode-${creativeId}`,
 	): Promise<void> {
-		const correlationId = generateUuidV7();
+		const correlationId = getRequestId() ?? generateUuidV7();
 		await this.queues.enqueue<MediaJobData>(
 			QUEUES.MEDIA_TRANSCODE,
 			'transcode',
