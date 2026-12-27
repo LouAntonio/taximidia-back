@@ -5,6 +5,7 @@ import {
 	Delete,
 	Get,
 	HttpCode,
+	HttpStatus,
 	Param,
 	Post,
 } from '@nestjs/common';
@@ -15,20 +16,27 @@ import {
 	type CreateUploadInput,
 } from './media.schemas.js';
 import { MediaService } from './media.service.js';
+import { formatResponse } from '../common/response.util';
 
 @Controller('media')
 export class MediaController {
 	constructor(private readonly media: MediaService) {}
 
 	@Post('uploads')
+	@HttpCode(HttpStatus.CREATED)
 	createUpload(
 		@Body({ schema: createUploadSchema }) body: CreateUploadInput,
 		@Session() session: UserSession,
 	) {
-		return this.media.createUpload(
-			body,
-			session.user.id,
-			session.session?.activeOrganizationId,
+		return formatResponse(
+			HttpStatus.CREATED,
+			true,
+			this.media.createUpload(
+				body,
+				session.user.id,
+				session.session?.activeOrganizationId,
+			),
+			'Upload iniciado',
 		);
 	}
 
@@ -37,11 +45,16 @@ export class MediaController {
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.completeUpload(
-			params.id,
-			session.user.id,
-			String(session.user.role ?? 'USER'),
-			session.session?.activeOrganizationId,
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.completeUpload(
+				params.id,
+				session.user.id,
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			'Upload finalizado',
 		);
 	}
 
@@ -50,11 +63,16 @@ export class MediaController {
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.retryProcessing(
-			params.id,
-			session.user.id,
-			String(session.user.role ?? 'USER'),
-			session.session?.activeOrganizationId,
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.retryProcessing(
+				params.id,
+				session.user.id,
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			'Reprocessamento iniciado',
 		);
 	}
 
@@ -63,26 +81,42 @@ export class MediaController {
 		@Body({ schema: deleteManyCreativesSchema }) body: { ids: string[] },
 		@Session() session: UserSession,
 	) {
-		return this.media.removeMany(
-			body.ids,
-			session.user.id,
-			String(session.user.role ?? 'USER'),
-			session.session?.activeOrganizationId,
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.removeMany(
+				body.ids,
+				session.user.id,
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			'Creatives removidos',
 		);
 	}
 
-	/** Limpeza manual imediata (também corre de hora a hora via scheduler). */
+	/** Limpeza manual imediata (tamb�m corre de hora a hora via scheduler). */
 	@Post('cleanup')
 	@Roles(['ADMIN'])
+	@HttpCode(HttpStatus.OK)
 	runCleanup(@Session() session: UserSession) {
-		return this.media.runCleanup(session.user.id);
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.runCleanup(session.user.id),
+			'Limpeza realizada',
+		);
 	}
 
 	@Get('creatives')
 	findAll(@Session() session: UserSession) {
-		return this.media.findAll(
-			String(session.user.role ?? 'USER'),
-			session.session?.activeOrganizationId,
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.findAll(
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			'Creatives encontrados',
 		);
 	}
 
@@ -91,24 +125,30 @@ export class MediaController {
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.findOne(
-			params.id,
-			String(session.user.role ?? 'USER'),
-			session.session?.activeOrganizationId,
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.findOne(
+				params.id,
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			'Creative encontrado',
 		);
 	}
 
 	@Delete('creatives/:id')
-	@HttpCode(204)
+	@HttpCode(HttpStatus.OK)
 	softDelete(
 		@Param('id', { schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		return this.media.softDelete(
+		void this.media.softDelete(
 			params.id,
 			session.user.id,
 			String(session.user.role ?? 'USER'),
 			session.session?.activeOrganizationId,
 		);
+		return formatResponse(HttpStatus.OK, true, null, 'Creative removido');
 	}
 }

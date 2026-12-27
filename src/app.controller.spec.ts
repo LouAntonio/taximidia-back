@@ -15,8 +15,14 @@ describe('AppController', () => {
 	});
 
 	describe('root', () => {
-		it('should return "Hello World!"', () => {
-			expect(appController.getHello()).toBe('Hello World!');
+		it('should invoke res.json with the correct format', () => {
+			const res = { json: jest.fn() } as any;
+			appController.root(res);
+			expect(res.json).toHaveBeenCalledWith(
+				expect.objectContaining({
+					status: 'API online',
+				}),
+			);
 		});
 	});
 });

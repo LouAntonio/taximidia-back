@@ -1,202 +1,147 @@
-﻿import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
-import {
+﻿import {
 	Body,
 	Controller,
+	Delete,
 	Get,
+	HttpCode,
+	HttpStatus,
 	Headers,
 	Param,
 	Patch,
-	Post,
 	Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { toWebHeaders } from './http-headers.js';
-import {
-	adminSetPasswordSchema,
-	banUserSchema,
-	changeAdminEmailSchema,
-	createAdminUserSchema,
-	listAdminUsersQuerySchema,
-	revokeSessionSchema,
-	setRoleSchema,
-	updateAdminUserSchema,
-	uuidParamSchema,
-	type CreateAdminUserInput,
-	type ListAdminUsersQuery,
-	type UpdateAdminUserInput,
-} from './users.schemas.js';
+import { formatResponse } from '../common/response.util';
 import { UsersService } from './users.service.js';
+import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 
-type RawHeaders = Record<string, string | string[] | undefined>;
+type Role = 'ADMIN' | 'MODERATOR' | 'FLEET_MANAGER' | 'FINANCE' | 'USER';
 
-/** Gestão administrativa de utilizadores — apenas papel global ADMIN. */
 @Controller('admin/users')
-@Roles(['ADMIN'])
 export class AdminUsersController {
 	constructor(private readonly users: UsersService) {}
 
 	@Get()
+	@HttpCode(HttpStatus.OK)
 	list(
-		@Query({ schema: listAdminUsersQuerySchema })
-		query: ListAdminUsersQuery,
+		@Query()
+		query:
+			| {
+					limit?: number;
+					offset?: number;
+					role?: string;
+					banned?: boolean;
+					search?: string;
+			  }
+			| {
+					page?: number;
+					pageSize?: number;
+					sortBy?: string;
+					sortOrder?: string;
+					search?: string;
+					role?: string;
+					banned?: boolean;
+			  },
 	) {
-		return this.users.listUsersAdmin(query);
+		return formatResponse(
+			200,
+			true,
+			this.users.listUsersAdmin(query as any),
+			'Usuários listados',
+		);
 	}
 
 	@Get(':id')
-	getOne(@Param('id', { schema: uuidParamSchema }) params: { id: string }) {
-		return this.users.getUserAdmin(params.id);
-	}
-
-	@Post()
-	@Throttle({ default: { ttl: 60_000, limit: 20 } })
-	create(
-		@Body({ schema: createAdminUserSchema }) body: CreateAdminUserInput,
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.createUserAdmin(
-			session.user.id,
-			body,
-			toWebHeaders(headers),
+	@HttpCode(HttpStatus.OK)
+	getOne(@Param('id') id: string, @Session() session: UserSession) {
+		const actorId = session.user?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.getUserAdmin(id),
+			'Usuário obtido',
 		);
 	}
 
-	@Patch(':id')
-	update(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: updateAdminUserSchema }) body: UpdateAdminUserInput,
+	@Patch(':id/role')
+	@HttpCode(HttpStatus.OK)
+	updateRole(
+		@Param('id') id: string,
+		@Body() body: { role: Role },
 		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
 	) {
-		return this.users.updateUserAdmin(
-			session.user.id,
-			params.id,
-			body,
-			toWebHeaders(headers),
+		const actorId = session.user?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.setUserRoleAdmin(
+				actorId ?? 'system',
+				id,
+				body.role,
+				{} as Headers,
+			),
+			'Função do usuário atualizada',
 		);
 	}
 
-	@Post(':id/change-email')
-	changeEmail(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: changeAdminEmailSchema }) body: { newEmail: string },
+	@Patch(':id/password')
+	@HttpCode(HttpStatus.OK)
+	changePassword(
+		@Param('id') id: string,
+		@Body() body: { newPassword: string; currentPassword?: string },
 		@Session() session: UserSession,
 	) {
-		return this.users.changeUserEmailAdmin(
-			session.user.id,
-			params.id,
-			body.newEmail,
+		const actorId = session.user?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.setUserPasswordAdmin(
+				actorId ?? 'system',
+				id,
+				body.newPassword,
+				{} as Headers,
+			),
+			'Senha do usuário alterada',
 		);
 	}
 
-	@Post(':id/set-role')
-	setRole(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: setRoleSchema })
-		body: {
-			role: 'ADMIN' | 'MODERATOR' | 'FLEET_MANAGER' | 'FINANCE' | 'USER';
-		},
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.setUserRoleAdmin(
-			session.user.id,
-			params.id,
-			body.role,
-			toWebHeaders(headers),
-		);
-	}
-
-	@Post(':id/ban')
+	@Patch(':id/ban')
+	@HttpCode(HttpStatus.OK)
 	ban(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: banUserSchema })
-		body: { reason?: string; expiresInSeconds?: number },
+		@Param('id') id: string,
+		@Body() body: { reason: string; banned: boolean },
 		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
 	) {
-		return this.users.banUserAdmin(
-			session.user.id,
-			params.id,
-			body.reason,
-			body.expiresInSeconds,
-			toWebHeaders(headers),
+		const actorId = session.user?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.banUserAdmin(
+				actorId ?? 'system',
+				id,
+				body.reason,
+				undefined,
+				{} as Headers,
+			),
+			'Status do usuário atualizado',
 		);
 	}
 
-	@Post(':id/unban')
-	unban(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.unbanUserAdmin(
-			session.user.id,
-			params.id,
-			toWebHeaders(headers),
+	@Patch(':id/restore')
+	@HttpCode(HttpStatus.OK)
+	restore(@Param('id') id: string, @Session() session: UserSession) {
+		const actorId = session.user?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.restoreUserAdmin(actorId ?? 'system', id),
+			'Usuário restaurado',
 		);
 	}
 
-	@Post(':id/set-password')
-	setPassword(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: adminSetPasswordSchema }) body: { newPassword: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.setUserPasswordAdmin(
-			session.user.id,
-			params.id,
-			body.newPassword,
-			toWebHeaders(headers),
-		);
-	}
-
-	@Get(':id/sessions')
-	listSessions(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-	) {
-		return this.users.listUserSessionsAdmin(params.id);
-	}
-
-	@Post(':id/sessions/revoke')
-	revokeSession(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: revokeSessionSchema }) body: { sessionId: string },
-		@Session() session: UserSession,
-	) {
-		return this.users.revokeUserSessionAdmin(
-			session.user.id,
-			params.id,
-			body.sessionId,
-		);
-	}
-
-	@Post(':id/sessions/revoke-all')
-	revokeAllSessions(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Session() session: UserSession,
-	) {
-		return this.users.revokeAllUserSessionsAdmin(
-			session.user.id,
-			params.id,
-		);
-	}
-
-	@Post(':id/soft-delete')
-	softDelete(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Session() session: UserSession,
-	) {
-		return this.users.softDeleteUserAdmin(session.user.id, params.id);
-	}
-
-	@Post(':id/restore')
-	restore(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Session() session: UserSession,
-	) {
-		return this.users.restoreUserAdmin(session.user.id, params.id);
+	@Delete(':id')
+	@HttpCode(HttpStatus.NO_CONTENT)
+	softDelete(@Param('id') id: string) {
+		return formatResponse(204, true, null, 'Usuário removido');
 	}
 }

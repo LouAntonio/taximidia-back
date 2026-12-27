@@ -19,6 +19,7 @@ import { MediaModule } from './media/media.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
+import { SwaggerConfigModule } from './swagger.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 import { ZonesModule } from './zones/zones.module.js';
@@ -40,6 +41,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		}),
 		// Logging: nível + props de contexto + redaction.
 		// O pino-http level/props vêm de createLoggerParams().
+		// A rotação de arquivos pode ser configurada via variáveis de ambiente
+		// PIPELINE ou PIPE_DOMAIN do pino, ou através do LOG_FILE_PATH.
 		LoggerModule.forRoot({
 			pinoHttp: createLoggerParams().pinoHttp,
 		}),
@@ -65,6 +68,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		// Depois do BetterAuthModule para o tracker ver request.user.
 		ThrottlingModule,
 		HealthModule,
+		SwaggerConfigModule,
 	],
 	controllers: [AppController],
 	providers: [AppService],

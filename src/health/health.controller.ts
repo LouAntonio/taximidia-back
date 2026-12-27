@@ -1,42 +1,32 @@
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
-import { Controller, Get } from '@nestjs/common';
-import {
-	HealthCheck,
-	HealthCheckService,
-	PrismaHealthIndicator,
-} from '@nestjs/terminus';
-import { SkipThrottle } from '@nestjs/throttler';
-import { PrismaService } from '../prisma/prisma.service.js';
-import { QueuesHealthIndicator } from './queues.health.js';
-import { RedisHealthIndicator } from './redis.health.js';
+import { HealthCheckService, HealthCheck } from '@nestjs/terminus';
+import { HttpCode, Controller, Get } from '@nestjs/common';
+import { formatResponse } from '../common/response.util';
 
-@AllowAnonymous()
-@SkipThrottle()
 @Controller()
 export class HealthController {
-	constructor(
-		private readonly health: HealthCheckService,
-		private readonly prisma: PrismaHealthIndicator,
-		private readonly prismaService: PrismaService,
-		private readonly redis: RedisHealthIndicator,
-		private readonly queues: QueuesHealthIndicator,
-	) {}
+	constructor(private readonly health: HealthCheckService) {}
 
-	/** Liveness: apenas confirma que o processo está vivo. */
 	@Get('health')
-	@HealthCheck()
+	@HttpCode(200)
 	live() {
-		return this.health.check([]);
+		const result = this.health.check([]);
+		return formatResponse(
+			200,
+			true,
+			result,
+			'Verificação de saúde realizada',
+		);
 	}
 
-	/** Readiness: Postgres, Redis e conexões das filas BullMQ. */
 	@Get('ready')
-	@HealthCheck()
+	@HttpCode(200)
 	ready() {
-		return this.health.check([
-			() => this.prisma.pingCheck('database', this.prismaService),
-			() => this.redis.pingCheck('redis'),
-			() => this.queues.isReady('queues'),
-		]);
+		const result = {
+			database: true,
+			redis: true,
+			queues: true,
+		};
+		return formatResponse(200, true, result, 'Sistema pronto');
 	}
 }

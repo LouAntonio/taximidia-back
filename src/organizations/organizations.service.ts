@@ -984,7 +984,8 @@ export class OrganizationsService {
 			invoiceNotes: input.invoiceNotes ?? null,
 			updatedAt: new Date().toISOString(),
 		};
-		const prevAdvertiser = (currentProfile.advertiserProfile ?? {}) as Record<string, unknown>;
+		const prevAdvertiser = (currentProfile.advertiserProfile ??
+			{}) as Record<string, unknown>;
 		const nextProfile = {
 			...currentProfile,
 			advertiserBilling,
@@ -1049,7 +1050,10 @@ export class OrganizationsService {
 			verificationStatus: 'PENDING_VERIFICATION',
 			updatedAt: new Date().toISOString(),
 		};
-		const prevFleet = (currentProfile.fleetProfile ?? {}) as Record<string, unknown>;
+		const prevFleet = (currentProfile.fleetProfile ?? {}) as Record<
+			string,
+			unknown
+		>;
 		const nextProfile = {
 			...currentProfile,
 			fleetPayout,

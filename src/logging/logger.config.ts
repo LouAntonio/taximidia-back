@@ -9,8 +9,8 @@ export const LOG_LEVEL = process.env.LOG_LEVEL ?? 'info';
 const isDev = process.env.NODE_ENV !== 'production';
 
 export function createLoggerParams(): Params<Request, Response> {
-	// Nível: 'all' em dev (captura tudo), 'error' em prod (apenas erros críticos).
-	const level = isDev ? 'all' : LOG_LEVEL;
+	// Nível: 'debug' em dev (captura tudo), LOG_LEVEL em prod (padrão 'info').
+	const level = isDev ? 'debug' : LOG_LEVEL;
 
 	// Gera ID de request se não houver header X-Request-Id.
 	const genReqId = (req: Request) => {

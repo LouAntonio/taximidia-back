@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { LUANDA_TIME_ZONE } from './common/time.js';
 import type { Env } from './config/env.validation.js';
@@ -27,7 +28,7 @@ async function bootstrap() {
 		config.get('TRUSTED_ORIGINS', { infer: true }) ?? ''
 	)
 		.split(',')
-		.map((origin) => origin.trim())
+		.map((origin: string) => origin.trim())
 		.filter(Boolean);
 	if (trustedOrigins.length > 0) {
 		app.enableCors({ origin: trustedOrigins, credentials: true });
@@ -39,6 +40,32 @@ async function bootstrap() {
 	const server = app.getHttpServer() as import('node:http').Server;
 	server.keepAliveTimeout = 65_000;
 	server.headersTimeout = 66_000;
+
+	// Swagger/OpenAPI documentation
+	const docConfig = new DocumentBuilder()
+		.setTitle('TaxiMidia API')
+		.setDescription('API do backend TaxiMidia - NestJS com Better Auth')
+		.setVersion('1.0.0')
+		.addTag('health', 'Health check endpoints')
+		.addTag('users', 'Endpoints de usuário (self-service)')
+		.addTag('admin/users', 'Endpoints de administração de usuários')
+		.addTag('organizations', 'Endpoints de organização')
+		.addTag(
+			'admin/organizations',
+			'Endpoints de administração de organizações',
+		)
+		.addTag('media', 'Endpoints de mídia/upload')
+		.addTag('fleet', 'Endpoints da frota')
+		.addTag('auth', 'Autenticação (Better Auth)')
+		.addTag('throttling', 'Rate limiting')
+		.addTag('queues', 'Fila BullMQ')
+		.addTag('zones', 'Zones')
+		.addTag('geo', 'Geo')
+		.addTag('audit', 'Audit')
+		.addTag('common', 'Comum');
+
+	const document = SwaggerModule.createDocument(app, docConfig.build());
+	SwaggerModule.setup('api-docs', app, document);
 
 	await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');
 }

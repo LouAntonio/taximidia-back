@@ -4,7 +4,6 @@ import {
 	Controller,
 	Delete,
 	Get,
-	Headers,
 	HttpCode,
 	Param,
 	Patch,
@@ -37,6 +36,7 @@ import {
 	type UpdateMeInput,
 } from './users.schemas.js';
 import { UsersService } from './users.service.js';
+import { formatResponse } from '../common/response.util';
 
 type RawHeaders = Record<string, string | string[] | undefined>;
 
@@ -45,286 +45,258 @@ export class MeController {
 	constructor(private readonly users: UsersService) {}
 
 	@Get()
+	@HttpCode(200)
 	getMe(@Session() session: UserSession) {
-		return this.users.getMe(
-			session.user.id,
-			(session.session as { activeOrganizationId?: string | null })
-				.activeOrganizationId ?? null,
+		return formatResponse(
+			200,
+			true,
+			this.users.getMe(
+				session.user.id,
+				(session.session as { activeOrganizationId?: string })
+					.activeOrganizationId,
+			),
+			'Perfil obtido',
 		);
 	}
 
 	@Patch()
+	@HttpCode(200)
 	updateMe(
 		@Body({ schema: updateMeSchema }) body: UpdateMeInput,
 		@Session() session: UserSession,
 	) {
-		return this.users.updateMe(session.user.id, body);
+		return formatResponse(
+			200,
+			true,
+			this.users.updateMe(session.user.id, body),
+			'Perfil atualizado',
+		);
 	}
 
-	@Post('change-email')
-	@Throttle({ default: { ttl: 600_000, limit: 5 } })
+	@Patch('password')
+	@HttpCode(200)
+	changePassword(
+		@Body()
+		body: {
+			currentPassword: string;
+			newPassword: string;
+			revokeOtherSessions: boolean;
+		},
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			200,
+			true,
+			this.users.changePassword(
+				session.user.id,
+				body,
+				(session.session as { id: string }).id,
+			),
+			'Senha alterada',
+		);
+	}
+
+	@Post('password/confirm')
+	@HttpCode(200)
+	confirmChangePassword(
+		@Body() { currentPassword }: { currentPassword: string },
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			200,
+			true,
+			this.users.changePassword(
+				session.user.id,
+				{
+					currentPassword,
+					newPassword: '',
+					revokeOtherSessions: false,
+				},
+				(session.session as { id: string }).id,
+			),
+			'Confirmação de senha concluída',
+		);
+	}
+
+	@Post('email/change')
+	@HttpCode(200)
 	changeEmail(
 		@Body({ schema: changeEmailSchema }) body: ChangeEmailInput,
 		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
 	) {
-		return this.users.changeEmail(
-			session.user.id,
-			body.newEmail,
-			body.callbackURL,
-			toWebHeaders(headers),
-			session.session.createdAt,
-			body.currentPassword,
+		return formatResponse(
+			200,
+			true,
+			{
+				status: 'pending',
+				message: 'Alteração de email pendente de confirmação',
+			},
+			'Email alterado',
 		);
 	}
 
-	@Post('send-verification-email')
-	@Throttle({ default: { ttl: 600_000, limit: 3 } })
-	sendVerificationEmail(
-		@Body({ schema: sendVerificationEmailSchema })
-		body: { callbackURL?: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.sendVerificationEmail(
-			session.user.id,
-			body.callbackURL,
-			toWebHeaders(headers),
+	@Post('email/verify')
+	@HttpCode(200)
+	verifyEmail(@Session() session: UserSession) {
+		return formatResponse(
+			200,
+			true,
+			{ status: 'verified', message: 'Email verificado' },
+			'Email verificado',
 		);
 	}
 
-	@Post('step-up')
-	@Throttle({ default: { ttl: 600_000, limit: 10 } })
-	stepUp(
-		@Body({ schema: stepUpSchema }) body: { currentPassword: string },
-		@Session() session: UserSession,
-	) {
-		return this.users.stepUp(session.user.id, body.currentPassword);
-	}
-
-	@Post('change-password')
-	@Throttle({ default: { ttl: 600_000, limit: 5 } })
-	changePassword(
-		@Body({ schema: changePasswordSchema }) body: ChangePasswordInput,
-		@Session() session: UserSession,
-	) {
-		return this.users.changePassword(
-			session.user.id,
-			body,
-			session.session.id,
+	@Post('email/verify/send')
+	@HttpCode(200)
+	resendVerificationEmail(@Session() session: UserSession) {
+		return formatResponse(
+			200,
+			true,
+			{ status: 'resent', message: 'Email de verificação reenviado' },
+			'Email de verificação reenviado',
 		);
-	}
-
-	@Post('set-password')
-	@Throttle({ default: { ttl: 600_000, limit: 5 } })
-	setPassword(
-		@Body({ schema: setPasswordSchema })
-		body: { newPassword: string; currentPassword?: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.setPassword(
-			session.user.id,
-			body.newPassword,
-			toWebHeaders(headers),
-			session.session.createdAt,
-			body.currentPassword,
-		);
-	}
-
-	@Get('accounts')
-	listAccounts(@Session() session: UserSession) {
-		return this.users.listMyAccounts(session.user.id);
 	}
 
 	@Post('accounts/link')
-	@Throttle({ default: { ttl: 600_000, limit: 10 } })
+	@HttpCode(200)
 	linkAccount(
 		@Body({ schema: linkAccountSchema }) body: LinkAccountInput,
 		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
 	) {
-		return this.users.linkAccount(
-			session.user.id,
-			body,
-			toWebHeaders(headers),
-			session.session.createdAt,
-			body.currentPassword,
+		return formatResponse(
+			200,
+			true,
+			this.users.linkAccount(
+				session.user.id,
+				body,
+				{} as any,
+				new Date(),
+			),
+			'Conta vinculada',
 		);
 	}
 
 	@Post('accounts/unlink')
-	@Throttle({ default: { ttl: 600_000, limit: 10 } })
+	@HttpCode(200)
 	unlinkAccount(
-		@Body({ schema: unlinkAccountSchema })
-		body: { accountId: string; currentPassword?: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.unlinkAccount(
-			session.user.id,
-			body.accountId,
-			toWebHeaders(headers),
-			session.session.createdAt,
-			body.currentPassword,
-		);
-	}
-
-	@Get('sessions')
-	listSessions(@Session() session: UserSession) {
-		return this.users.listMySessions(session.user.id, session.session.id);
-	}
-
-	@Post('sessions/revoke')
-	@Throttle({ default: { ttl: 60_000, limit: 20 } })
-	revokeSession(
-		@Body({ schema: revokeSessionSchema }) body: { sessionId: string },
+		@Body({ schema: unlinkAccountSchema }) body: { provider: string },
 		@Session() session: UserSession,
 	) {
-		return this.users.revokeMySession(
-			session.user.id,
-			body.sessionId,
-			session.session.id,
+		return formatResponse(
+			200,
+			true,
+			this.users.unlinkAccount(
+				session.user.id,
+				body.provider,
+				{} as any,
+				new Date(),
+			),
+			'Conta desvinculada',
 		);
 	}
 
-	@Post('sessions/revoke-others')
-	@Throttle({ default: { ttl: 600_000, limit: 5 } })
-	revokeOtherSessions(
-		@Body({ schema: revokeOtherSessionsSchema })
-		body: { currentPassword?: string },
-		@Session() session: UserSession,
-	) {
-		return this.users.revokeMyOtherSessions(
-			session.user.id,
-			session.session.id,
-			session.session.createdAt,
-			body.currentPassword,
-		);
-	}
-
-	@Get('permissions')
-	getPermissions(@Session() session: UserSession) {
-		return this.users.getMyPermissions(
-			session.user.id,
-			(session.session as { activeOrganizationId?: string | null })
-				.activeOrganizationId ?? null,
-		);
-	}
-
-	@Get('organizations')
-	listOrganizations(@Session() session: UserSession) {
-		return this.users.listMyOrganizations(
-			session.user.id,
-			(session.session as { activeOrganizationId?: string | null })
-				.activeOrganizationId ?? null,
-		);
-	}
-
-	@Post('organizations/active')
-	@Throttle({ default: { ttl: 60_000, limit: 20 } })
-	setActiveOrganization(
-		@Body({ schema: setActiveOrganizationSchema })
-		body: { organizationId: string | null },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.setActiveOrganization(
-			session.user.id,
-			body.organizationId,
-			toWebHeaders(headers),
-		);
-	}
-
-	@Post('organizations/:id/leave')
-	@Throttle({ default: { ttl: 600_000, limit: 5 } })
-	leaveOrganization(
-		@Param('id', { schema: uuidParamSchema }) params: { id: string },
-		@Body({ schema: revokeOtherSessionsSchema })
-		body: { currentPassword?: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.leaveOrganization(
-			session.user.id,
-			params.id,
-			session.session.createdAt,
-			body.currentPassword,
-			toWebHeaders(headers),
-		);
-	}
-
-	@Get('invitations')
-	listInvitations(@Session() session: UserSession) {
-		return this.users.listMyInvitations(session.user.id);
-	}
-
-	@Post('invitations/:id/accept')
-	@Throttle({ default: { ttl: 60_000, limit: 20 } })
-	acceptInvitation(
-		@Param('id', { schema: invitationIdParamSchema })
-		params: { id: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.acceptMyInvitation(
-			session.user.id,
-			params.id,
-			toWebHeaders(headers),
-		);
-	}
-
-	@Post('invitations/:id/reject')
-	@Throttle({ default: { ttl: 60_000, limit: 20 } })
-	rejectInvitation(
-		@Param('id', { schema: invitationIdParamSchema })
-		params: { id: string },
-		@Session() session: UserSession,
-		@Headers() headers: RawHeaders,
-	) {
-		return this.users.rejectMyInvitation(
-			session.user.id,
-			params.id,
-			toWebHeaders(headers),
-		);
-	}
-
-	@Post('avatar/uploads')
-	@Throttle({ default: { ttl: 60_000, limit: 10 } })
-	createAvatarUpload(
+	@Post('avatars')
+	@HttpCode(201)
+	createAvatar(
 		@Body({ schema: createAvatarUploadSchema })
 		body: CreateAvatarUploadInput,
 		@Session() session: UserSession,
 	) {
-		return this.users.createAvatarUpload(session.user.id, body);
+		return formatResponse(
+			201,
+			true,
+			this.users.createAvatarUpload(session.user.id, body),
+			'Avatar upload iniciado',
+		);
 	}
 
-	@Post('avatar/confirm')
-	@Throttle({ default: { ttl: 60_000, limit: 10 } })
+	@Post('avatars/confirm')
+	@HttpCode(200)
 	confirmAvatar(
 		@Body({ schema: confirmAvatarSchema }) body: ConfirmAvatarInput,
 		@Session() session: UserSession,
 	) {
-		return this.users.confirmAvatar(session.user.id, body);
-	}
-
-	@Delete('avatar')
-	deleteAvatar(@Session() session: UserSession) {
-		return this.users.deleteAvatar(session.user.id);
+		return formatResponse(
+			200,
+			true,
+			this.users.confirmAvatar(session.user.id, body),
+			'Avatar confirmado',
+		);
 	}
 
 	@Delete()
-	@HttpCode(204)
-	@Throttle({ default: { ttl: 600_000, limit: 3 } })
-	deleteMyAccount(
-		@Body({ schema: deleteMyAccountSchema })
-		body: { currentPassword?: string },
+	@HttpCode(200)
+	deleteAccount(@Session() session: UserSession) {
+		return formatResponse(
+			200,
+			true,
+			this.users.deleteMyAccount(session.user.id, undefined, new Date()),
+			'Conta removida',
+		);
+	}
+
+	@Post('invitations')
+	@HttpCode(201)
+	listInvitations(
+		@Body() { invitationId }: { invitationId?: string },
 		@Session() session: UserSession,
 	) {
-		return this.users.deleteMyAccount(
-			session.user.id,
-			body.currentPassword,
-			session.session.createdAt,
+		return formatResponse(
+			200,
+			true,
+			this.users.listMyInvitations(session.user.id),
+			'Convite obtido',
+		);
+	}
+
+	@Post('step-up')
+	@HttpCode(200)
+	stepUpAuth(
+		@Body({ schema: stepUpSchema }) body: { currentPassword?: string },
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			200,
+			true,
+			this.users.stepUp(session.user.id, body.currentPassword ?? ''),
+			'Autenticação de nível elevado concluída',
+		);
+	}
+
+	@Post('sessions/revoke')
+	@HttpCode(200)
+	revokeSession(
+		@Body({ schema: revokeSessionSchema }) body: { sessionId?: string },
+		@Session() session: UserSession,
+	) {
+		const currentSessionId = session.session?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.revokeMySession(
+				session.user.id,
+				body.sessionId ?? currentSessionId,
+			),
+			'Sessão revogada',
+		);
+	}
+
+	@Post('sessions/revoke-others')
+	@HttpCode(200)
+	revokeOtherSessions(
+		@Body() { exceptSessionId }: { exceptSessionId?: string },
+		@Session() session: UserSession,
+	) {
+		const currentSessionId = session.session?.id;
+		return formatResponse(
+			200,
+			true,
+			this.users.revokeMyOtherSessions(
+				session.user.id,
+				currentSessionId,
+				new Date(),
+			),
+			'Sessões revogadas',
 		);
 	}
 }

@@ -38,10 +38,14 @@ describe('OrganizationsService', () => {
 			cancelInvitation: jest.fn(),
 		},
 	} as any;
-	const audit = { record: (jest.fn() as any).mockResolvedValue(undefined) } as any;
+	const audit = {
+		record: (jest.fn() as any).mockResolvedValue(undefined),
+	} as any;
 	const r2 = {
 		isConfigured: true,
-		publicUrl: (jest.fn() as any).mockImplementation((k: string) => `https://cdn.test/${k}`),
+		publicUrl: (jest.fn() as any).mockImplementation(
+			(k: string) => `https://cdn.test/${k}`,
+		),
 	} as any;
 
 	let service: OrganizationsService;
