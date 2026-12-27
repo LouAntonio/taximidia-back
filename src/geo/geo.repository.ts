@@ -72,7 +72,7 @@ export class GeoRepository {
 		const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
 			SELECT v."id"
 			FROM "Vehicle" v
-			JOIN "Zone" z ON z."id" = ${zoneId}
+			JOIN "Zone" z ON z."id" = ${zoneId}::uuid
 			WHERE v."deletedAt" IS NULL
 				AND z."deletedAt" IS NULL
 				AND v."location" IS NOT NULL
