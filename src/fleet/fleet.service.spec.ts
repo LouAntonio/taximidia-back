@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ForbiddenException,
+	NotFoundException,
+} from '@nestjs/common';
 import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { AuditService } from '../audit/audit.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -99,6 +103,38 @@ describe('FleetService', () => {
 		expect(model('vehicle').findMany).toHaveBeenCalledWith(
 			expect.objectContaining({
 				where: expect.objectContaining({
+					organizationId: { in: ['org-1'] },
+				}),
+			}),
+		);
+	});
+
+	it('bloqueia organizações ADVERTISER no acesso à frota', async () => {
+		model('organization').findUnique.mockResolvedValueOnce({
+			type: 'ADVERTISER',
+			deletedAt: null,
+		});
+		await expect(
+			service.findAllVehicles({
+				user: { id: 'u1', role: 'USER' },
+				session: { activeOrganizationId: 'org-adv' },
+			} as unknown as UserSession),
+		).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('findOneVehicle aplica o scope da organização activa', async () => {
+		model('organization').findUnique.mockResolvedValueOnce({
+			type: 'FLEET_PARTNER',
+			deletedAt: null,
+		});
+		await service.findOneVehicle(VEHICLE_ID, {
+			user: { id: 'u1', role: 'USER' },
+			session: { activeOrganizationId: 'org-1' },
+		} as unknown as UserSession);
+		expect(model('vehicle').findFirst).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({
+					id: VEHICLE_ID,
 					organizationId: { in: ['org-1'] },
 				}),
 			}),

@@ -54,7 +54,7 @@ export class FleetController {
 		return formatResponse(
 			HttpStatus.OK,
 			true,
-			this.fleet.findOneVehicle(params.id),
+			this.fleet.findOneVehicle(params.id, session),
 			'Veículo encontrado',
 		);
 	}

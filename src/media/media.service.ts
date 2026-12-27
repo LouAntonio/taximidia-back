@@ -1,6 +1,7 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	Logger,
 	NotFoundException,
@@ -31,6 +32,7 @@ const EXTENSION_BY_MIME: Record<string, string> = {
 };
 
 const STAFF_ROLES = new Set(['ADMIN', 'MODERATOR', 'FLEET_MANAGER', 'FINANCE']);
+const WRITE_ROLES = new Set(['owner', 'admin', 'campaign_manager']);
 
 export interface MediaJobData {
 	creativeId: string;
@@ -87,6 +89,46 @@ export class MediaService {
 		if (!organizationId || creative.organizationId !== organizationId) {
 			// 404 deliberado: UUIDv7 é temporal e não se confirma existência alheia.
 			throw new NotFoundException('Criativo não encontrado');
+		}
+	}
+
+	/**
+	 * Mutações de media: staff global passa sempre; os restantes só na
+	 * organização activa se esta for ADVERTISER e o membro tiver papel de
+	 * escrita (owner/admin/campaign_manager).
+	 */
+	private async assertWriteAccess(
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	): Promise<void> {
+		if (STAFF_ROLES.has(role)) return;
+		if (!organizationId) {
+			throw new ForbiddenException(
+				'Organização activa é obrigatória para gerir criativos',
+			);
+		}
+		const organization = await this.prisma.organization.findUnique({
+			where: { id: organizationId },
+			select: { type: true, deletedAt: true },
+		});
+		if (
+			!organization ||
+			organization.deletedAt ||
+			organization.type !== 'ADVERTISER'
+		) {
+			throw new ForbiddenException(
+				'Apenas organizações anunciantes podem gerir criativos',
+			);
+		}
+		const member = await this.prisma.member.findFirst({
+			where: { userId: actorUserId, organizationId },
+			select: { role: true },
+		});
+		if (!member || !WRITE_ROLES.has(member.role)) {
+			throw new ForbiddenException(
+				'Sem permissão para gerir criativos nesta organização',
+			);
 		}
 	}
 
@@ -187,11 +229,13 @@ export class MediaService {
 		input: CreateUploadInput,
 		actorUserId: string,
 		organizationId: string | undefined,
+		role = 'USER',
 	) {
 		this.assertR2();
 		if (!organizationId) {
 			throw new BadRequestException('Organização activa é obrigatória');
 		}
+		await this.assertWriteAccess(actorUserId, role, organizationId);
 		const creativeId = generateUuidV7();
 		const extension = EXTENSION_BY_MIME[input.mimeType] ?? 'bin';
 		const rawKey = `raw-uploads/${organizationId}/${creativeId}.${extension}`;
@@ -247,6 +291,7 @@ export class MediaService {
 		organizationId?: string | null,
 	) {
 		this.assertR2();
+		await this.assertWriteAccess(actorUserId, role, organizationId);
 		const creative = await this.findAccessible(
 			creativeId,
 			role,
@@ -297,6 +342,7 @@ export class MediaService {
 		organizationId?: string | null,
 	) {
 		this.assertR2();
+		await this.assertWriteAccess(actorUserId, role, organizationId);
 		const creative = await this.findAccessible(
 			creativeId,
 			role,
@@ -494,6 +540,7 @@ export class MediaService {
 		role: string,
 		organizationId?: string | null,
 	): Promise<void> {
+		await this.assertWriteAccess(actorUserId, role, organizationId);
 		const creative = await this.findAccessible(id, role, organizationId);
 		await this.destroyCreative(creative, actorUserId);
 	}
@@ -505,6 +552,7 @@ export class MediaService {
 		role: string,
 		organizationId?: string | null,
 	): Promise<{ deleted: number }> {
+		await this.assertWriteAccess(actorUserId, role, organizationId);
 		const uniqueIds = [...new Set(ids)];
 		const creatives = await this.prisma.creative.findMany({
 			where: { id: { in: uniqueIds }, deletedAt: null },

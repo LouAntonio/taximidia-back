@@ -41,8 +41,12 @@ export class ZonesController {
 	@Get(':id/vehicles')
 	getVehicles(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
 	) {
-		return this.zones.getVehicles(params.id);
+		return this.zones.getVehicles(
+			params.id,
+			String(session.user.role ?? 'USER'),
+		);
 	}
 
 	@Post()

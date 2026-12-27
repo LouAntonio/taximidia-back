@@ -1,5 +1,6 @@
 import {
 	BadRequestException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from '@nestjs/common';
@@ -25,15 +26,28 @@ export class FleetService {
 		private readonly audit: AuditService,
 	) {}
 
-	private orgScope(session: UserSession): string[] | undefined {
+	private async orgScope(
+		session: UserSession,
+	): Promise<string[] | undefined> {
 		const role = String((session.user as { role?: string }).role ?? 'USER');
 		if (STAFF_ROLES.has(role)) return undefined;
 		const orgId = session.session?.activeOrganizationId;
-		return orgId ? [orgId] : [];
+		if (!orgId) return [];
+		const organization = await this.prisma.organization.findUnique({
+			where: { id: orgId },
+			select: { type: true, deletedAt: true },
+		});
+		if (organization?.type === 'ADVERTISER') {
+			throw new ForbiddenException(
+				'A frota é acessível apenas a organizações FLEET_PARTNER e staff',
+			);
+		}
+		if (!organization || organization.deletedAt) return [];
+		return [orgId];
 	}
 
 	async findAllVehicles(session: UserSession) {
-		const orgIds = this.orgScope(session);
+		const orgIds = await this.orgScope(session);
 		return this.prisma.vehicle.findMany({
 			where: {
 				deletedAt: null,
@@ -66,9 +80,14 @@ export class FleetService {
 		});
 	}
 
-	async findOneVehicle(id: string) {
+	async findOneVehicle(id: string, session?: UserSession) {
+		const orgIds = session ? await this.orgScope(session) : undefined;
 		const vehicle = await this.prisma.vehicle.findFirst({
-			where: { id, deletedAt: null },
+			where: {
+				id,
+				deletedAt: null,
+				...(orgIds ? { organizationId: { in: orgIds } } : {}),
+			},
 			include: {
 				simCard: true,
 				screen: true,
@@ -275,7 +294,7 @@ export class FleetService {
 	}
 
 	async findAllSimCards(session: UserSession) {
-		const orgIds = this.orgScope(session);
+		const orgIds = await this.orgScope(session);
 		return this.prisma.simCard.findMany({
 			where: {
 				deletedAt: null,
@@ -366,7 +385,7 @@ export class FleetService {
 	}
 
 	async findAllScreens(session: UserSession) {
-		const orgIds = this.orgScope(session);
+		const orgIds = await this.orgScope(session);
 		return this.prisma.screen.findMany({
 			where: {
 				deletedAt: null,

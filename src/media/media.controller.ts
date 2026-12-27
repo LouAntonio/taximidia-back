@@ -37,6 +37,7 @@ export class MediaController {
 				body,
 				session.user.id,
 				session.session?.activeOrganizationId,
+				String(session.user.role ?? 'USER'),
 			),
 			'Upload iniciado',
 		);

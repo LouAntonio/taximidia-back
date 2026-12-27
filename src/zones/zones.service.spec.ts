@@ -41,6 +41,7 @@ describe('ZonesService', () => {
 			vehicleZone: {
 				deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
 				findMany: jest.fn().mockResolvedValue([]),
+				count: jest.fn().mockResolvedValue(1),
 				upsert: jest.fn().mockResolvedValue({}),
 			},
 			$transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
@@ -168,9 +169,24 @@ describe('ZonesService', () => {
 				},
 			},
 		]);
-		const result = await service.getVehicles(ZONE_ID);
+		const result = (await service.getVehicles(ZONE_ID, 'ADMIN')) as {
+			assigned: unknown[];
+			withinPolygonCount: number;
+			withinPolygonIds: string[];
+		};
 		expect(result.assigned).toHaveLength(1);
 		expect(result.withinPolygonCount).toBe(1);
 		expect(result.withinPolygonIds).toEqual([VEHICLE_ID]);
+	});
+
+	it('devolve apenas agregados a quem não tem papel privilegiado', async () => {
+		const result = await service.getVehicles(ZONE_ID, 'USER');
+		expect(result).toEqual({
+			zoneId: ZONE_ID,
+			assignedCount: 1,
+			withinPolygonCount: 1,
+		});
+		expect(result).not.toHaveProperty('assigned');
+		expect(result).not.toHaveProperty('withinPolygonIds');
 	});
 });

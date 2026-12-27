@@ -174,26 +174,38 @@ export class ZonesService {
 	}
 
 	/** Viaturas atribuídas à zona e viaturas actualmente dentro do polígono (PostGIS). */
-	async getVehicles(zoneId: string) {
+	async getVehicles(zoneId: string, role = 'USER') {
 		await this.findOne(zoneId);
-		const [assigned, withinIds] = await Promise.all([
-			this.prisma.vehicleZone.findMany({
-				where: { zoneId },
-				include: {
-					vehicle: {
-						select: {
-							id: true,
-							licensePlate: true,
-							status: true,
-							latitude: true,
-							longitude: true,
-							deletedAt: true,
-						},
+		const withinIds = await this.geo.findVehiclesInZone(zoneId);
+		const privileged = ['ADMIN', 'FLEET_MANAGER', 'MODERATOR'].includes(
+			role,
+		);
+		if (!privileged) {
+			// Sem matrículas/GPS: anunciantes e restantes só veem agregados.
+			const assignedCount = await this.prisma.vehicleZone.count({
+				where: { zoneId, vehicle: { deletedAt: null } },
+			});
+			return {
+				zoneId,
+				assignedCount,
+				withinPolygonCount: withinIds.length,
+			};
+		}
+		const assigned = await this.prisma.vehicleZone.findMany({
+			where: { zoneId },
+			include: {
+				vehicle: {
+					select: {
+						id: true,
+						licensePlate: true,
+						status: true,
+						latitude: true,
+						longitude: true,
+						deletedAt: true,
 					},
 				},
-			}),
-			this.geo.findVehiclesInZone(zoneId),
-		]);
+			},
+		});
 		return {
 			assigned: assigned.filter((row) => row.vehicle.deletedAt === null),
 			withinPolygonCount: withinIds.length,
