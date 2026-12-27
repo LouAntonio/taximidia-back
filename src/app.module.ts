@@ -19,7 +19,6 @@ import { MediaModule } from './media/media.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
-import { SwaggerConfigModule } from './swagger.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 import { ZonesModule } from './zones/zones.module.js';
@@ -68,7 +67,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		// Depois do BetterAuthModule para o tracker ver request.user.
 		ThrottlingModule,
 		HealthModule,
-		SwaggerConfigModule,
 	],
 	controllers: [AppController],
 	providers: [AppService],
