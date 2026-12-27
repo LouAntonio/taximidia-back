@@ -1,5 +1,5 @@
-# Desenvolvimento local apenas. Na Contabo usar COMPOSE_FILE=docker-compose.yml
-# para não publicar Postgres nem Redis na interface pública.
+# Desenvolvimento local apenas (docker compose sem -f). O Makefile usa só
+# docker-compose.yml; na Contabo não publicar portas de dados na interface pública.
 services:
     postgres:
         ports:
@@ -8,3 +8,7 @@ services:
     redis:
         ports:
             - '127.0.0.1:6379:6379'
+
+    api-blue:
+        ports:
+            - '127.0.0.1:3000:3000'

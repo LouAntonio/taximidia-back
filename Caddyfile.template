@@ -1,5 +1,5 @@
 {
-	admin off
+	admin localhost:2019
 }
 
 {$CADDY_DOMAIN:localhost} {
@@ -11,7 +11,8 @@
 		-Server
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	}
-	reverse_proxy taximidia-api:3000 {
+	# Substituído pelo Makefile ao gerar Caddyfile.active (blue/green swap).
+	reverse_proxy __UPSTREAM__:3000 {
 		header_up X-Request-Id {http.request.header.X-Request-Id}
 	}
 	log {

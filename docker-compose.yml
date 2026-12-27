@@ -1,3 +1,24 @@
+# Rede única de comunicação entre serviços. Externa: criada pelo `make network`
+# (ou `docker network create taximidia`). Só o Caddy publica portas no host.
+x-api-common: &api-common
+    build: .
+    restart: unless-stopped
+    env_file:
+        - .env
+    environment:
+        NODE_ENV: production
+        TZ: Africa/Luanda
+        DATABASE_URL: postgresql://${POSTGRES_USER:-taximidia}:${POSTGRES_PASSWORD:-taximidia}@postgres:5432/${POSTGRES_DB:-taximidia}?schema=public
+        REDIS_URL: redis://:${REDIS_PASSWORD:-taximidia}@redis:6379
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+    networks:
+        - taximidia
+    stop_grace_period: 30s
+
 services:
     postgres:
         build:
@@ -36,6 +57,8 @@ services:
             interval: 5s
             timeout: 5s
             retries: 10
+        networks:
+            - taximidia
 
     redis:
         image: redis:7-alpine
@@ -59,22 +82,20 @@ services:
             interval: 5s
             timeout: 5s
             retries: 10
+        networks:
+            - taximidia
 
-    api:
-        build: .
-        container_name: taximidia-api
-        restart: unless-stopped
-        env_file: .env
-        environment:
-            NODE_ENV: production
-            TZ: Africa/Luanda
-            DATABASE_URL: postgresql://${POSTGRES_USER:-taximidia}:${POSTGRES_PASSWORD:-taximidia}@postgres:5432/${POSTGRES_DB:-taximidia}?schema=public
-            REDIS_URL: redis://:${REDIS_PASSWORD:-taximidia}@redis:6379
-        depends_on:
-            postgres:
-                condition: service_healthy
-            redis:
-                condition: service_healthy
+    # Blue/green: só uma cor recebe tráfego de cada vez (upstream no Caddyfile.active,
+    # trocado via `make recreate`/`make swap`). Sem portas no host; healthcheck na imagem.
+    api-blue:
+        <<: *api-common
+        image: taximidia-api:blue
+        container_name: taximidia-api-blue
+
+    api-green:
+        <<: *api-common
+        image: taximidia-api:green
+        container_name: taximidia-api-green
 
     # Backup frio (pg_dump+age e base WAL-G para o B2). Só arranca com profile:
     #   docker compose --profile backup up -d backup
@@ -120,7 +141,12 @@ services:
             RCLONE_CONFIG_B2BACKUP_ACCESS_KEY_ID: ${BACKBLAZE_B2_KEY_ID:-}
             RCLONE_CONFIG_B2BACKUP_SECRET_ACCESS_KEY: ${BACKBLAZE_B2_APPLICATION_KEY:-}
             RCLONE_CONFIG_B2BACKUP_REGION: ${BACKBLAZE_B2_REGION:-}
+        networks:
+            - taximidia
 
+    # Edge: único serviço com portas no host (80/443). Sem depends_on de propósito:
+    # a ordem de arranque é do Makefile (API activa antes do Caddy) e um depends_on
+    # forçaria a subir as duas cores. A config activa vem de Caddyfile.active (gerada).
     caddy:
         image: caddy:2-alpine
         container_name: taximidia-caddy
@@ -132,11 +158,16 @@ services:
             - '80:80'
             - '443:443'
         volumes:
-            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - ./Caddyfile.active:/etc/caddy/Caddyfile:ro
             - taximidia_caddy_data:/data
             - taximidia_caddy_config:/config
-        depends_on:
-            - api
+        networks:
+            - taximidia
+
+networks:
+    taximidia:
+        external: true
+        name: taximidia
 
 volumes:
     taximidia_pgdata:

@@ -4,3 +4,6 @@ dist
 .git
 coverage
 .tmp
+# Gerados pelo Makefile em cada swap (não fazem parte da imagem)
+Caddyfile.active
+.active-color
