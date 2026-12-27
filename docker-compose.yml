@@ -1,14 +1,30 @@
 services:
     postgres:
-        image: postgis/postgis:17-3.5
+        build:
+            context: ./docker/postgres
         container_name: taximidia-postgres
         restart: unless-stopped
+        # WAL contínuo para PITR via WAL-G (arquivo no-op sem BACKBLAZE_B2_BUCKET; ver docs/05).
+        command:
+            - postgres
+            - -c
+            - wal_level=replica
+            - -c
+            - archive_mode=on
+            - -c
+            - archive_command=/usr/local/bin/wal-archive.sh %p
         environment:
             POSTGRES_USER: ${POSTGRES_USER:-taximidia}
             POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taximidia}
             POSTGRES_DB: ${POSTGRES_DB:-taximidia}
             TZ: Africa/Luanda
             PGTZ: Africa/Luanda
+            WALG_S3_PREFIX: ${BACKBLAZE_B2_BUCKET:+s3://${BACKBLAZE_B2_BUCKET}/walg}
+            AWS_ACCESS_KEY_ID: ${BACKBLAZE_B2_KEY_ID:-}
+            AWS_SECRET_ACCESS_KEY: ${BACKBLAZE_B2_APPLICATION_KEY:-}
+            AWS_REGION: ${BACKBLAZE_B2_REGION:-}
+            AWS_ENDPOINT: ${BACKBLAZE_B2_ENDPOINT:-}
+            WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
         volumes:
             - taximidia_pgdata:/var/lib/postgresql/data
         healthcheck:
@@ -59,6 +75,51 @@ services:
                 condition: service_healthy
             redis:
                 condition: service_healthy
+
+    # Backup frio (pg_dump+age e base WAL-G para o B2). Só arranca com profile:
+    #   docker compose --profile backup up -d backup
+    backup:
+        build:
+            context: ./ops/backup
+        container_name: taximidia-backup
+        restart: unless-stopped
+        profiles:
+            - backup
+        depends_on:
+            postgres:
+                condition: service_healthy
+        env_file:
+            - .env
+        environment:
+            TZ: Africa/Luanda
+            PGTZ: Africa/Luanda
+            PGHOST: postgres
+            PGPORT: '5432'
+            PGUSER: ${POSTGRES_USER:-taximidia}
+            PGPASSWORD: ${POSTGRES_PASSWORD:-taximidia}
+            PGDATABASE: ${POSTGRES_DB:-taximidia}
+            AGE_RECIPIENT: ${AGE_RECIPIENT:-}
+            BACKUP_CRON: ${BACKUP_CRON:-30 2 * * *}
+            BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-false}
+            BACKUP_RETAIN_COUNT: ${BACKUP_RETAIN_COUNT:-7}
+            HEALTHCHECKS_IO_UUID: ${HEALTHCHECKS_IO_UUID:-}
+            BACKBLAZE_B2_BUCKET: ${BACKBLAZE_B2_BUCKET:-}
+            BACKBLAZE_B2_KEY_ID: ${BACKBLAZE_B2_KEY_ID:-}
+            BACKBLAZE_B2_APPLICATION_KEY: ${BACKBLAZE_B2_APPLICATION_KEY:-}
+            BACKBLAZE_B2_ENDPOINT: ${BACKBLAZE_B2_ENDPOINT:-}
+            BACKBLAZE_B2_REGION: ${BACKBLAZE_B2_REGION:-}
+            WALG_S3_PREFIX: ${BACKBLAZE_B2_BUCKET:+s3://${BACKBLAZE_B2_BUCKET}/walg}
+            AWS_ACCESS_KEY_ID: ${BACKBLAZE_B2_KEY_ID:-}
+            AWS_SECRET_ACCESS_KEY: ${BACKBLAZE_B2_APPLICATION_KEY:-}
+            AWS_REGION: ${BACKBLAZE_B2_REGION:-}
+            AWS_ENDPOINT: ${BACKBLAZE_B2_ENDPOINT:-}
+            WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
+            RCLONE_CONFIG_B2BACKUP_TYPE: s3
+            RCLONE_CONFIG_B2BACKUP_PROVIDER: Backblaze
+            RCLONE_CONFIG_B2BACKUP_ENV_AUTH: 'false'
+            RCLONE_CONFIG_B2BACKUP_ACCESS_KEY_ID: ${BACKBLAZE_B2_KEY_ID:-}
+            RCLONE_CONFIG_B2BACKUP_SECRET_ACCESS_KEY: ${BACKBLAZE_B2_APPLICATION_KEY:-}
+            RCLONE_CONFIG_B2BACKUP_REGION: ${BACKBLAZE_B2_REGION:-}
 
     caddy:
         image: caddy:2-alpine
