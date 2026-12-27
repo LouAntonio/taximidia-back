@@ -10,6 +10,7 @@ import {
 	Post,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { toWebHeaders } from './http-headers.js';
 import {
 	changeEmailSchema,
@@ -41,6 +42,7 @@ import { formatResponse } from '../common/response.util';
 type RawHeaders = Record<string, string | string[] | undefined>;
 
 @Controller('users/me')
+@ApiBearerAuth()
 export class MeController {
 	constructor(private readonly users: UsersService) {}
 
@@ -75,6 +77,7 @@ export class MeController {
 
 	@Patch('password')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	changePassword(
 		@Body()
 		body: {
@@ -98,6 +101,7 @@ export class MeController {
 
 	@Post('password/confirm')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
 	confirmChangePassword(
 		@Body() { currentPassword }: { currentPassword: string },
 		@Session() session: UserSession,
@@ -120,6 +124,7 @@ export class MeController {
 
 	@Post('email/change')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	changeEmail(
 		@Body({ schema: changeEmailSchema }) body: ChangeEmailInput,
 		@Session() session: UserSession,
@@ -137,6 +142,7 @@ export class MeController {
 
 	@Post('email/verify')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 3 } })
 	verifyEmail(@Session() session: UserSession) {
 		return formatResponse(
 			200,
@@ -148,6 +154,7 @@ export class MeController {
 
 	@Post('email/verify/send')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 3 } })
 	resendVerificationEmail(@Session() session: UserSession) {
 		return formatResponse(
 			200,
@@ -159,6 +166,7 @@ export class MeController {
 
 	@Post('accounts/link')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
 	linkAccount(
 		@Body({ schema: linkAccountSchema }) body: LinkAccountInput,
 		@Session() session: UserSession,
@@ -178,6 +186,7 @@ export class MeController {
 
 	@Post('accounts/unlink')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
 	unlinkAccount(
 		@Body({ schema: unlinkAccountSchema }) body: { provider: string },
 		@Session() session: UserSession,
@@ -197,6 +206,7 @@ export class MeController {
 
 	@Post('avatars')
 	@HttpCode(201)
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	createAvatar(
 		@Body({ schema: createAvatarUploadSchema })
 		body: CreateAvatarUploadInput,
@@ -212,6 +222,7 @@ export class MeController {
 
 	@Post('avatars/confirm')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	confirmAvatar(
 		@Body({ schema: confirmAvatarSchema }) body: ConfirmAvatarInput,
 		@Session() session: UserSession,
@@ -226,6 +237,7 @@ export class MeController {
 
 	@Delete()
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 3 } })
 	deleteAccount(@Session() session: UserSession) {
 		return formatResponse(
 			200,
@@ -237,6 +249,7 @@ export class MeController {
 
 	@Post('invitations')
 	@HttpCode(201)
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	listInvitations(
 		@Body() { invitationId }: { invitationId?: string },
 		@Session() session: UserSession,
@@ -251,6 +264,7 @@ export class MeController {
 
 	@Post('step-up')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 10 } })
 	stepUpAuth(
 		@Body({ schema: stepUpSchema }) body: { currentPassword?: string },
 		@Session() session: UserSession,
@@ -265,6 +279,7 @@ export class MeController {
 
 	@Post('sessions/revoke')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	revokeSession(
 		@Body({ schema: revokeSessionSchema }) body: { sessionId?: string },
 		@Session() session: UserSession,
@@ -283,6 +298,7 @@ export class MeController {
 
 	@Post('sessions/revoke-others')
 	@HttpCode(200)
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	revokeOtherSessions(
 		@Body() { exceptSessionId }: { exceptSessionId?: string },
 		@Session() session: UserSession,

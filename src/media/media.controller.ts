@@ -9,6 +9,7 @@ import {
 	Param,
 	Post,
 } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import {
 	createUploadSchema,
 	deleteManyCreativesSchema,
@@ -19,6 +20,7 @@ import { MediaService } from './media.service.js';
 import { formatResponse } from '../common/response.util';
 
 @Controller('media')
+@ApiBearerAuth()
 export class MediaController {
 	constructor(private readonly media: MediaService) {}
 

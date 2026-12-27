@@ -12,6 +12,7 @@ import {
 	Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { OrganizationsService } from './organizations.service.js';
 import {
 	adminUpdateOrganizationSchema,
@@ -25,6 +26,7 @@ import { formatResponse } from '../common/response.util';
 
 @Controller('admin/organizations')
 @Roles(['ADMIN'])
+@ApiBearerAuth()
 export class AdminOrganizationsController {
 	constructor(private readonly organizations: OrganizationsService) {}
 

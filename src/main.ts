@@ -44,7 +44,9 @@ async function bootstrap() {
 	// Swagger/OpenAPI documentation
 	const docConfig = new DocumentBuilder()
 		.setTitle('TaxiMidia API')
-		.setDescription('API do backend TaxiMidia - NestJS com Better Auth')
+		.setDescription(
+			'API do backend TaxiMidia - NestJS com Better Auth. Rotas protegidas exigem sessão: usa o botão Authorize com o token Bearer devolvido no sign-in (header set-auth-token). /, /health e /ready são públicos.',
+		)
 		.setVersion('1.0.0')
 		.addTag('health', 'Health check endpoints')
 		.addTag('users', 'Endpoints de usuário (self-service)')
@@ -62,10 +64,22 @@ async function bootstrap() {
 		.addTag('zones', 'Zones')
 		.addTag('geo', 'Geo')
 		.addTag('audit', 'Audit')
-		.addTag('common', 'Comum');
+		.addTag('common', 'Comum')
+		.addBearerAuth(
+			{
+				type: 'http',
+				scheme: 'bearer',
+				bearerFormat: 'JWT',
+				description:
+					'Token de sessão Better Auth (header set-auth-token na resposta de sign-in)',
+			},
+			'bearer',
+		);
 
 	const document = SwaggerModule.createDocument(app, docConfig.build());
-	SwaggerModule.setup('docs', app, document);
+	SwaggerModule.setup('docs', app, document, {
+		swaggerOptions: { persistAuthorization: true },
+	});
 
 	await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');
 }

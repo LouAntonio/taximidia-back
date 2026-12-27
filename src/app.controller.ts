@@ -1,4 +1,5 @@
 import { Controller, Get, Res, HttpCode, HttpStatus } from '@nestjs/common';
+import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import { AppService } from './app.service';
 import type { Response } from 'express';
 
@@ -6,6 +7,7 @@ import type { Response } from 'express';
 export class AppController {
 	constructor(private readonly appService: AppService) {}
 
+	@AllowAnonymous()
 	@Get()
 	@HttpCode(HttpStatus.OK)
 	root(@Res() res: Response) {
@@ -20,7 +22,7 @@ export class AppController {
 		const response = {
 			status: 'API online',
 			uptime: uptimeFormatted,
-			timestamp: formatted,
+			timestamp: `${formatted} (Lisboa)`,
 		};
 		res.json(response);
 	}

@@ -10,6 +10,7 @@ import {
 	Post,
 	Query,
 } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
 	assignVehiclesSchema,
@@ -23,6 +24,7 @@ import {
 import { ZonesService } from './zones.service.js';
 
 @Controller('zones')
+@ApiBearerAuth()
 export class ZonesController {
 	constructor(private readonly zones: ZonesService) {}
 

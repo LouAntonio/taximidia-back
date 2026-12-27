@@ -10,6 +10,7 @@ import {
 	Patch,
 	Post,
 } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import {
 	createScreenSchema,
 	createSimCardSchema,
@@ -30,6 +31,7 @@ import { FleetService } from './fleet.service.js';
 import { formatResponse } from '../common/response.util';
 
 @Controller()
+@ApiBearerAuth()
 export class FleetController {
 	constructor(private readonly fleet: FleetService) {}
 

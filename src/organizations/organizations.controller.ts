@@ -14,6 +14,7 @@ import {
 	Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { formatResponse } from '../common/response.util';
 import { toWebHeaders } from '../users/http-headers.js';
 import { OrganizationsService } from './organizations.service.js';
@@ -43,6 +44,7 @@ import {
 type RawHeaders = Record<string, string | string[] | undefined>;
 
 @Controller('organizations')
+@ApiBearerAuth()
 export class OrganizationsController {
 	constructor(private readonly organizations: OrganizationsService) {}
 

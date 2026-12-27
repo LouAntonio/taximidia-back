@@ -13,11 +13,14 @@
 import { Throttle } from '@nestjs/throttler';
 import { formatResponse } from '../common/response.util';
 import { UsersService } from './users.service.js';
-import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 type Role = 'ADMIN' | 'MODERATOR' | 'FLEET_MANAGER' | 'FINANCE' | 'USER';
 
 @Controller('admin/users')
+@Roles(['ADMIN'])
+@ApiBearerAuth()
 export class AdminUsersController {
 	constructor(private readonly users: UsersService) {}
 

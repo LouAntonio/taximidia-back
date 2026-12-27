@@ -7,16 +7,18 @@
  * O codex segue o princípio de formatação manual (sem interceptor),
  * para manter o controle explícito em cada endpoint.
  */
-export function formatResponse(
+export async function formatResponse(
 	status: number,
 	success: boolean,
-	data: any,
+	// Os services são async: `data` pode ser uma Promise, resolvida aqui
+	// antes da serialização (senão o JSON sairia como `{}`).
+	data: unknown,
 	message: string,
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
 	return {
 		statusCode: status,
 		success,
-		data,
+		data: await data,
 		message,
 	};
 }
