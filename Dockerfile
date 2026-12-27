@@ -23,7 +23,7 @@ COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 # Motores Prisma (musl) para o `prisma migrate deploy` one-off do deploy blue/green:
 # o `npm ci --ignore-scripts` acima não os descarrega. Generate não liga à BD.
 RUN DATABASE_URL=postgresql://taximidia:taximidia@localhost:5432/taximidia \
-    npx prisma generate
+    ./node_modules/.bin/prisma generate
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=20s \

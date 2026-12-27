@@ -51,7 +51,7 @@ up: network
 	@$(MAKE) --no-print-directory health CONTAINER=taximidia-postgres
 	@$(MAKE) --no-print-directory health CONTAINER=taximidia-redis
 	$(COMPOSE) build api-blue
-	$(COMPOSE) run --rm --no-deps --name taximidia-migrate api-blue npx prisma migrate deploy
+	$(COMPOSE) run --rm --no-deps --name taximidia-migrate api-blue ./node_modules/.bin/prisma migrate deploy
 	$(COMPOSE) up -d --no-deps api-blue
 	@$(MAKE) --no-print-directory health CONTAINER=$(BLUE)
 	$(COMPOSE) up -d --no-deps caddy
@@ -100,7 +100,7 @@ migrate: network
 	if [ "$$ACTIVE" != "blue" ] && [ "$$ACTIVE" != "green" ]; then ACTIVE=blue; fi; \
 	$(COMPOSE) up -d postgres redis; \
 	echo "Migrations na imagem da cor $$ACTIVE..."; \
-	$(COMPOSE) run --rm --no-deps --name taximidia-migrate api-$$ACTIVE npx prisma migrate deploy
+	$(COMPOSE) run --rm --no-deps --name taximidia-migrate api-$$ACTIVE ./node_modules/.bin/prisma migrate deploy
 
 swap:
 	@set -e; \
@@ -139,7 +139,7 @@ recreate: network
 	$(MAKE) --no-print-directory health CONTAINER=taximidia-redis; \
 	$(COMPOSE) build api-$$NEXT; \
 	echo "Migrations one-off na imagem $$NEXT..."; \
-	$(COMPOSE) run --rm --no-deps --name taximidia-migrate api-$$NEXT npx prisma migrate deploy; \
+	$(COMPOSE) run --rm --no-deps --name taximidia-migrate api-$$NEXT ./node_modules/.bin/prisma migrate deploy; \
 	$(COMPOSE) up -d --no-deps api-$$NEXT; \
 	$(MAKE) --no-print-directory health CONTAINER=taximidia-api-$$NEXT; \
 	echo "A trocar o Caddy para taximidia-api-$$NEXT..."; \

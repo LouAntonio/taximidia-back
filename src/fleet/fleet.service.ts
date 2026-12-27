@@ -116,11 +116,13 @@ export class FleetService {
 	) {
 		const orgId = input.organizationId ?? organizationId;
 		if (orgId) {
-			const org = await this.prisma.organization.findUnique({
-				where: { id: orgId },
-				select: { id: true },
+			const org = await this.prisma.organization.findFirst({
+				where: { id: orgId, deletedAt: null },
+				select: { id: true, suspendedAt: true },
 			});
 			if (!org) throw new NotFoundException('Organização não encontrada');
+			if (org.suspendedAt)
+				throw new ForbiddenException('Organização suspensa');
 		}
 		if (input.simCardId) {
 			const sim = await this.prisma.simCard.findFirst({
@@ -328,6 +330,16 @@ export class FleetService {
 		actorUserId: string,
 		organizationId?: string,
 	) {
+		const orgId = input.organizationId ?? organizationId;
+		if (orgId) {
+			const org = await this.prisma.organization.findFirst({
+				where: { id: orgId, deletedAt: null },
+				select: { id: true, suspendedAt: true },
+			});
+			if (!org) throw new NotFoundException('Organização não encontrada');
+			if (org.suspendedAt)
+				throw new ForbiddenException('Organização suspensa');
+		}
 		const sim = await withPrismaErrors(() =>
 			this.prisma.simCard.create({
 				data: {
@@ -335,8 +347,7 @@ export class FleetService {
 					phoneNumber: input.phoneNumber,
 					carrier: input.carrier,
 					status: input.status,
-					organizationId:
-						input.organizationId ?? organizationId ?? null,
+					organizationId: orgId ?? null,
 				},
 			}),
 		);

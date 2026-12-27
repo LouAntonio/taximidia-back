@@ -1294,7 +1294,7 @@ export class OrganizationsService {
 			select: { id: true },
 		});
 		if (existing && existing.id !== id)
-			throw new ConflictException('Slug original j? está em uso');
+			throw new ConflictException('Slug original já está em uso');
 		const updated = await this.prisma.organization.update({
 			where: { id },
 			data: {
