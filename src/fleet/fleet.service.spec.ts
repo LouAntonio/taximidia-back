@@ -239,4 +239,78 @@ describe('FleetService', () => {
 			service.updateVehicle(VEHICLE_ID, { status: 'ACTIVE' }, 'actor-1'),
 		).rejects.toBeInstanceOf(NotFoundException);
 	});
+
+	it('bloqueia organizações suspensas no acesso à frota', async () => {
+		model('organization').findUnique.mockResolvedValueOnce({
+			type: 'FLEET_PARTNER',
+			deletedAt: null,
+			suspendedAt: new Date(),
+		});
+		await expect(
+			service.findAllVehicles({
+				user: { id: 'u1', role: 'USER' },
+				session: { activeOrganizationId: 'org-1' },
+			} as unknown as UserSession),
+		).rejects.toThrow('Organização suspensa');
+	});
+
+	it('updateVehicle rejeita SIM inexistente ou apagado', async () => {
+		model('simCard').findFirst.mockResolvedValueOnce(null);
+		await expect(
+			service.updateVehicle(VEHICLE_ID, { simCardId: SIM_ID }, 'actor-1'),
+		).rejects.toBeInstanceOf(NotFoundException);
+		expect(prisma.$transaction).not.toHaveBeenCalled();
+	});
+
+	it('updateVehicle com latitude/longitude actualiza lastSeenAt', async () => {
+		const tx = {
+			vehicle: {
+				update: jest.fn().mockResolvedValue({ id: VEHICLE_ID }),
+			},
+			vehicleZone: { deleteMany: jest.fn(), createMany: jest.fn() },
+			zone: { count: jest.fn() },
+		};
+		prisma.$transaction.mockImplementation(
+			async (fn: (value: unknown) => unknown) => fn(tx),
+		);
+
+		await service.updateVehicle(
+			VEHICLE_ID,
+			{ latitude: -8.839, longitude: 13.289 },
+			'actor-1',
+		);
+
+		expect(tx.vehicle.update).toHaveBeenCalledWith({
+			where: { id: VEHICLE_ID },
+			data: expect.objectContaining({
+				latitude: -8.839,
+				longitude: 13.289,
+				lastSeenAt: expect.any(Date),
+			}),
+		});
+	});
+
+	it('updateVehicle sem coordenadas não toca em lastSeenAt', async () => {
+		const tx = {
+			vehicle: {
+				update: jest.fn().mockResolvedValue({ id: VEHICLE_ID }),
+			},
+			vehicleZone: { deleteMany: jest.fn(), createMany: jest.fn() },
+			zone: { count: jest.fn() },
+		};
+		prisma.$transaction.mockImplementation(
+			async (fn: (value: unknown) => unknown) => fn(tx),
+		);
+
+		await service.updateVehicle(
+			VEHICLE_ID,
+			{ status: 'MAINTENANCE', simCardId: null },
+			'actor-1',
+		);
+
+		expect(tx.vehicle.update.mock.calls[0][0].data).not.toHaveProperty(
+			'lastSeenAt',
+		);
+		expect(model('simCard').findFirst).not.toHaveBeenCalled();
+	});
 });

@@ -35,8 +35,15 @@ export class FleetService {
 		if (!orgId) return [];
 		const organization = await this.prisma.organization.findUnique({
 			where: { id: orgId },
-			select: { type: true, deletedAt: true },
+			select: { type: true, deletedAt: true, suspendedAt: true },
 		});
+		if (
+			organization &&
+			!organization.deletedAt &&
+			organization.suspendedAt
+		) {
+			throw new ForbiddenException('Organização suspensa');
+		}
 		if (organization?.type === 'ADVERTISER') {
 			throw new ForbiddenException(
 				'A frota é acessível apenas a organizações FLEET_PARTNER e staff',
@@ -174,12 +181,24 @@ export class FleetService {
 		actorUserId: string,
 	) {
 		const existing = await this.findOneVehicle(id);
+		if (input.simCardId) {
+			const sim = await this.prisma.simCard.findFirst({
+				where: { id: input.simCardId, deletedAt: null },
+			});
+			if (!sim) throw new NotFoundException('SIM não encontrado');
+		}
 		const { zoneIds, ...fields } = input;
 		const vehicle = await withPrismaErrors(() =>
 			this.prisma.$transaction(async (tx) => {
 				const updated = await tx.vehicle.update({
 					where: { id },
-					data: fields,
+					data: {
+						...fields,
+						...(input.latitude !== undefined ||
+						input.longitude !== undefined
+							? { lastSeenAt: new Date() }
+							: {}),
+					},
 				});
 				if (zoneIds) {
 					await tx.vehicleZone.deleteMany({
