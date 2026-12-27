@@ -26,19 +26,22 @@ export function createLoggerParams(): Params<Request, Response> {
 	};
 
 	// Contexto: userId, sessionId, activeOrganizationId, userRole.
+	// Requests anónimos ainda não têm user/session anexados pelo Better Auth:
+	// o logger nunca pode lançar, por isso todos os acessos usam `?.`.
 	const customProps = (req: Request) => {
 		const user: any = (req as any).user;
 		const session: any =
 			(req as any).session || (req as any).request?.session;
 
 		return {
-			userId: user?.id ?? null,
-			sessionId: session?.id ?? null,
+			userId: user?.id ?? session?.user?.id ?? null,
+			sessionId: session?.id ?? session?.session?.id ?? null,
 			activeOrganizationId:
-				(user as any).activeOrganizationId ??
-				(session as any).activeOrganizationId ??
+				user?.activeOrganizationId ??
+				session?.activeOrganizationId ??
+				session?.session?.activeOrganizationId ??
 				null,
-			userRole: user?.role ?? (session as any)?.user?.role ?? null,
+			userRole: user?.role ?? session?.user?.role ?? null,
 		};
 	};
 
