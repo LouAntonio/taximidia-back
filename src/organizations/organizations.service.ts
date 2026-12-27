@@ -26,6 +26,8 @@ import type {
 	TransferOwnershipInput,
 	UpdateMemberRoleInput,
 	UpdateOrganizationInput,
+	UpsertAdvertiserBillingProfileInput,
+	UpsertFleetPayoutProfileInput,
 	UpsertOrganizationProfileInput,
 } from './organizations.schemas.js';
 
@@ -62,7 +64,7 @@ export class OrganizationsService {
 				throw new HttpException(
 					candidate?.body?.message ??
 						candidate?.message ??
-						'Erro de organiza??o',
+						'Erro de organização',
 					status,
 				);
 			}
@@ -107,7 +109,7 @@ export class OrganizationsService {
 		if (currentPassword) {
 			if (!account?.password)
 				throw new BadRequestException(
-					'Esta conta n?o tem senha local; reautentica-te para continuar',
+					'Esta conta não tem senha local; reautentica-te para continuar',
 				);
 			const valid = await verifyPassword({
 				hash: account.password,
@@ -119,13 +121,13 @@ export class OrganizationsService {
 		if (account?.password) {
 			throw new ForbiddenException({
 				message:
-					'Step-up necess?rio: confirma a senha actual ou reautentica-te recentemente',
+					'Step-up necessário: confirma a senha actual ou reautentica-te recentemente',
 				code: 'STEP_UP_REQUIRED',
 			});
 		}
 		throw new ForbiddenException({
 			message:
-				'Step-up necess?rio: reautentica-te recentemente para continuar',
+				'Step-up necessário: reautentica-te recentemente para continuar',
 			code: 'STEP_UP_REQUIRED',
 		});
 	}
@@ -143,14 +145,14 @@ export class OrganizationsService {
 				_count: { select: { members: true, invitations: true } },
 			},
 		});
-		if (!org) throw new NotFoundException('Organiza??o n?o encontrada');
+		if (!org) throw new NotFoundException('Organização não encontrada');
 		return org;
 	}
 
 	private async requireActiveOrg(id: string) {
 		const org = await this.requireOrg(id);
 		if (org.suspendedAt)
-			throw new ForbiddenException('Organiza??o suspensa');
+			throw new ForbiddenException('Organização suspensa');
 		return org;
 	}
 
@@ -168,14 +170,14 @@ export class OrganizationsService {
 	private async requireMembership(organizationId: string, userId: string) {
 		const member = await this.getMembership(organizationId, userId);
 		if (!member)
-			throw new ForbiddenException('N?o pertences a esta organiza??o');
+			throw new ForbiddenException('Não pertences a esta organização');
 		return member;
 	}
 
 	private async requireOrgManager(organizationId: string, userId: string) {
 		const member = await this.requireMembership(organizationId, userId);
 		if (!['owner', 'admin'].includes(member.role))
-			throw new ForbiddenException('Apenas owner/admin da organiza??o');
+			throw new ForbiddenException('Apenas owner/admin da organização');
 		return member;
 	}
 
@@ -186,7 +188,7 @@ export class OrganizationsService {
 	private assertRoleAllowedForType(type: string, role: string) {
 		if (!isMemberRoleAllowedForOrganizationType(type, role)) {
 			throw new BadRequestException(
-				`Role ${role} n?o ? permitido para organiza??o ${type}`,
+				`Role ${role} não é permitido para organização ${type}`,
 			);
 		}
 	}
@@ -296,7 +298,7 @@ export class OrganizationsService {
 				select: { id: true },
 			});
 			if (existing && existing.id !== orgId)
-				throw new ConflictException('Slug j? est? em uso');
+				throw new ConflictException('Slug j? está em uso');
 		}
 
 		const updated = await this.prisma.organization.update({
@@ -365,11 +367,11 @@ export class OrganizationsService {
 			};
 		if (org.type === 'ADVERTISER' && input.fleetProfile)
 			throw new BadRequestException(
-				'fleetProfile n?o se aplica a ADVERTISER',
+				'fleetProfile não se aplica a ADVERTISER',
 			);
 		if (org.type === 'FLEET_PARTNER' && input.advertiserProfile)
 			throw new BadRequestException(
-				'advertiserProfile n?o se aplica a FLEET_PARTNER',
+				'advertiserProfile não se aplica a FLEET_PARTNER',
 			);
 
 		const merged = {
@@ -493,7 +495,7 @@ export class OrganizationsService {
 		const member = await this.prisma.member.findFirst({
 			where: { id: memberId, organizationId: orgId },
 		});
-		if (!member) throw new NotFoundException('Membro n?o encontrado');
+		if (!member) throw new NotFoundException('Membro não encontrado');
 		this.assertRoleAllowedForType(org.type, input.role);
 		if (member.role === 'owner' && input.role !== 'owner') {
 			const owners = await this.prisma.member.count({
@@ -501,7 +503,7 @@ export class OrganizationsService {
 			});
 			if (owners <= 1)
 				throw new ConflictException(
-					'A organiza??o precisa de pelo menos um owner',
+					'A organização precisa de pelo menos um owner',
 				);
 		}
 		const result = await this.callAuth(() =>
@@ -536,18 +538,17 @@ export class OrganizationsService {
 			currentPassword,
 		);
 		await this.requireActiveOrg(orgId);
-		const actor = await this.requireOrgManager(orgId, actorUserId);
+		await this.requireOrgManager(orgId, actorUserId);
 		const member = await this.prisma.member.findFirst({
 			where: { id: memberId, organizationId: orgId },
 		});
-		if (!member) throw new NotFoundException('Membro n?o encontrado');
+		if (!member) throw new NotFoundException('Membro não encontrado');
 		if (member.role === 'owner')
 			throw new ConflictException(
-				'N?o podes remover o owner; transfere ownership primeiro',
+				'Não podes remover o owner; transfere ownership primeiro',
 			);
-		if (member.userId === actorUserId && actor.role !== 'owner') {
-			// allow self-leave through dedicated endpoint; admin/owner removing others is fine
-		}
+		// Self-leave existe noutro endpoint; aqui um manager pode remover
+		// outros membros (o owner está protegido acima).
 		const result = await this.callAuth(() =>
 			this.auth.api.removeMember({
 				body: { memberIdOrEmail: memberId, organizationId: orgId },
@@ -593,9 +594,9 @@ export class OrganizationsService {
 		const target = await this.prisma.member.findFirst({
 			where: { id: input.newOwnerMemberId, organizationId: orgId },
 		});
-		if (!target) throw new NotFoundException('Membro alvo n?o encontrado');
+		if (!target) throw new NotFoundException('Membro alvo não encontrado');
 		if (target.userId === actorUserId)
-			throw new BadRequestException('O membro alvo j? ? o actor');
+			throw new BadRequestException('O membro alvo já é o actor');
 		this.assertRoleAllowedForType(org.type, 'owner');
 
 		await this.prisma.$transaction(async (tx) => {
@@ -644,7 +645,7 @@ export class OrganizationsService {
 		const invitation = await this.prisma.invitation.findFirst({
 			where: { id: invitationId, organizationId: orgId },
 		});
-		if (!invitation) throw new NotFoundException('Convite n?o encontrado');
+		if (!invitation) throw new NotFoundException('Convite não encontrado');
 		const result = await this.callAuth(() =>
 			this.auth.api.cancelInvitation({ body: { invitationId }, headers }),
 		);
@@ -666,12 +667,12 @@ export class OrganizationsService {
 		const invitation = await this.prisma.invitation.findFirst({
 			where: { id: invitationId, organizationId: orgId },
 		});
-		if (!invitation) throw new NotFoundException('Convite n?o encontrado');
+		if (!invitation) throw new NotFoundException('Convite não encontrado');
 		if (invitation.status !== 'pending')
 			throw new BadRequestException(
 				'S? convites pendentes podem ser reenviados',
 			);
-		// Better Auth n?o tem resend nativo simples; recriamos convite (cancel+invite) mantendo role/email.
+		// Better Auth não tem resend nativo simples; recriamos convite (cancel+invite) mantendo role/email.
 		await this.callAuth(() =>
 			this.auth.api.cancelInvitation({ body: { invitationId }, headers }),
 		);
@@ -773,7 +774,7 @@ export class OrganizationsService {
 				{
 					statusCode: 503,
 					message:
-						'Logo requer R2 configurado com URL p?blica (R2_PUBLIC_BASE_URL)',
+						'Logo requer R2 configurado com URL pública (R2_PUBLIC_BASE_URL)',
 				},
 				503,
 			);
@@ -821,12 +822,12 @@ export class OrganizationsService {
 		const prefix = `org-logos/${orgId}/`;
 		if (!key.startsWith(prefix) || key.includes('..')) {
 			throw new BadRequestException(
-				'Chave de logo inv?lida para esta organiza??o',
+				'Chave de logo inválida para esta organização',
 			);
 		}
 		const head = await this.r2.headObject('raw', key);
 		if (!head)
-			throw new BadRequestException('Ficheiro ainda n?o est? no R2');
+			throw new BadRequestException('Ficheiro ainda não está no R2');
 		if (head.contentLength > 5 * 1024 * 1024)
 			throw new BadRequestException('Logo excede o limite de 5 MB');
 		const contentType = head.contentType
@@ -957,7 +958,7 @@ export class OrganizationsService {
 	async upsertAdvertiserBillingProfile(
 		orgId: string,
 		actorUserId: string,
-		input: any,
+		input: UpsertAdvertiserBillingProfileInput,
 		sessionCreatedAt: Date | string,
 	) {
 		await this.requireStepUp(
@@ -969,7 +970,7 @@ export class OrganizationsService {
 		await this.requireOrgManager(orgId, actorUserId);
 		if (org.type !== 'ADVERTISER')
 			throw new BadRequestException(
-				'Perfil de fatura??o ? apenas para ADVERTISER',
+				'Perfil de faturação é apenas para ADVERTISER',
 			);
 		const currentProfile = (org.profile ?? {}) as Record<string, unknown>;
 		const advertiserBilling = {
@@ -1019,7 +1020,7 @@ export class OrganizationsService {
 	async upsertFleetPayoutProfile(
 		orgId: string,
 		actorUserId: string,
-		input: any,
+		input: UpsertFleetPayoutProfileInput,
 		sessionCreatedAt: Date | string,
 	) {
 		await this.requireStepUp(
@@ -1031,7 +1032,7 @@ export class OrganizationsService {
 		await this.requireOrgManager(orgId, actorUserId);
 		if (org.type !== 'FLEET_PARTNER')
 			throw new BadRequestException(
-				'Perfil de payout ? apenas para FLEET_PARTNER',
+				'Perfil de payout é apenas para FLEET_PARTNER',
 			);
 		const currentProfile = (org.profile ?? {}) as Record<string, unknown>;
 		const fleetPayout = {
@@ -1159,7 +1160,7 @@ export class OrganizationsService {
 				},
 			},
 		});
-		if (!org) throw new NotFoundException('Organiza??o n?o encontrada');
+		if (!org) throw new NotFoundException('Organização não encontrada');
 		const [members, invitations, auditLogs] = await Promise.all([
 			this.prisma.member.findMany({
 				where: { organizationId: id },
@@ -1212,7 +1213,7 @@ export class OrganizationsService {
 				select: { id: true },
 			});
 			if (existing && existing.id !== id)
-				throw new ConflictException('Slug j? est? em uso');
+				throw new ConflictException('Slug j? está em uso');
 		}
 		const updated = await this.prisma.organization.update({
 			where: { id },
@@ -1283,7 +1284,7 @@ export class OrganizationsService {
 	async restoreOrganizationAdmin(actorUserId: string, id: string) {
 		const org = await this.requireOrg(id, { includeDeleted: true });
 		if (!org.deletedAt)
-			throw new BadRequestException('Organiza??o n?o est? apagada');
+			throw new BadRequestException('Organização não está apagada');
 		const suffix = `:deleted:${id}`;
 		const restoredSlug = org.slug.endsWith(suffix)
 			? org.slug.slice(0, -suffix.length)
@@ -1293,7 +1294,7 @@ export class OrganizationsService {
 			select: { id: true },
 		});
 		if (existing && existing.id !== id)
-			throw new ConflictException('Slug original j? est? em uso');
+			throw new ConflictException('Slug original j? está em uso');
 		const updated = await this.prisma.organization.update({
 			where: { id },
 			data: {
