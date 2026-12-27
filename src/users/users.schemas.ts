@@ -120,8 +120,15 @@ export const listAdminUsersQuerySchema = z.object({
 	emailVerified: z.enum(['true', 'false']).optional(),
 	provider: z.enum(['credential', 'google']).optional(),
 	hasActiveSession: z.enum(['true', 'false']).optional(),
-	createdFrom: z.coerce.date().optional(),
-	createdTo: z.coerce.date().optional(),
+	// ISO datetime (representável em JSON Schema/Swagger); o output continua Date.
+	createdFrom: z.iso
+		.datetime()
+		.transform((value) => new Date(value))
+		.optional(),
+	createdTo: z.iso
+		.datetime()
+		.transform((value) => new Date(value))
+		.optional(),
 	sortBy: z
 		.enum(['createdAt', 'updatedAt', 'name', 'email'])
 		.default('createdAt'),
