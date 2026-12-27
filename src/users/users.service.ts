@@ -137,6 +137,7 @@ export class UsersService {
 		subject: string,
 		text: string,
 		seed: string,
+		userId: string,
 	): Promise<void> {
 		const jobId = createHash('sha256')
 			.update(seed)
@@ -155,6 +156,18 @@ export class UsersService {
 			.catch((error: unknown) => {
 				this.logger.warn(
 					`Falha a enfileirar email de segurança para ${to}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			});
+		await this.notifications
+			.createForUser(userId, {
+				type: 'SYSTEM',
+				title: 'Notificação de segurança',
+				body: text,
+				link: `/users/me/notifications`,
+			})
+			.catch((err) => {
+				this.logger.error(
+					`Falha a criar notificação in-app para ${userId}: ${err instanceof Error ? err.message : String(err)}`,
 				);
 			});
 	}
@@ -628,6 +641,7 @@ export class UsersService {
 			'TaxiMidia — mudança de email pedida',
 			'Foi pedida a mudança do email da tua conta TaxiMidia. Se não foste tu, contacta o suporte.',
 			`email-change:${userId}:${newEmail}:${Date.now()}`,
+			userId,
 		);
 		return result;
 	}
@@ -695,6 +709,7 @@ export class UsersService {
 			'TaxiMidia — senha alterada',
 			'A tua senha TaxiMidia foi alterada. Se não foste tu, redefine-a de imediato.',
 			`pwd-changed:${userId}:${Date.now()}`,
+			userId,
 		);
 		return { status: true };
 	}
@@ -726,6 +741,7 @@ export class UsersService {
 			'TaxiMidia — senha definida',
 			'Uma senha foi definida na tua conta TaxiMidia.',
 			`pwd-set:${userId}:${Date.now()}`,
+			userId,
 		);
 		return result;
 	}
@@ -808,6 +824,7 @@ export class UsersService {
 			'TaxiMidia — conta desvinculada',
 			`A conta ${account.providerId} foi desvinculada da tua conta TaxiMidia.`,
 			`unlinked:${account.id}:${Date.now()}`,
+			userId,
 		);
 		return { status: true };
 	}
@@ -1307,12 +1324,14 @@ export class UsersService {
 			'TaxiMidia — email alterado por um administrador',
 			'O email da tua conta TaxiMidia foi alterado por um administrador. Se não reconheceste esta acção, contacta o suporte.',
 			`admin-email-old:${id}:${newEmail}:${Date.now()}`,
+			id,
 		);
 		await this.notify(
 			newEmail,
 			'TaxiMidia — confirma o teu novo email',
 			'O email da tua conta TaxiMidia foi alterado. Inicia sessão e confirma este endereço.',
 			`admin-email-new:${id}:${newEmail}:${Date.now()}`,
+			id,
 		);
 		return this.getUserAdmin(id);
 	}
@@ -1351,6 +1370,7 @@ export class UsersService {
 			'TaxiMidia — papel alterado',
 			`O teu papel na plataforma TaxiMidia foi alterado para ${role}.`,
 			`role:${id}:${role}:${Date.now()}`,
+			id,
 		);
 		return this.getUserAdmin(id);
 	}
@@ -1387,6 +1407,7 @@ export class UsersService {
 			'TaxiMidia — conta bloqueada',
 			'A tua conta TaxiMidia foi bloqueada por um administrador.',
 			`ban:${id}:${Date.now()}`,
+			id,
 		);
 		return this.getUserAdmin(id);
 	}
@@ -1420,6 +1441,7 @@ export class UsersService {
 			'TaxiMidia — senha redefinida por um administrador',
 			'A tua senha TaxiMidia foi redefinida por um administrador e todas as sessões foram terminadas.',
 			`admin-pwd:${id}:${Date.now()}`,
+			id,
 		);
 		return { status: true };
 	}
@@ -1488,6 +1510,7 @@ export class UsersService {
 			'TaxiMidia — conta apagada',
 			'A tua conta TaxiMidia foi apagada. Contacta o suporte se quiseres restaurá-la.',
 			`soft-deleted:${user.id}:${Date.now()}`,
+			user.id,
 		);
 	}
 
