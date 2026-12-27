@@ -540,7 +540,7 @@ export class UsersService {
 			});
 			if (!member)
 				throw new ForbiddenException(
-					'N?o pertences a esta organiza??o',
+					'Não pertences a esta organização',
 				);
 		}
 		const result = await this.callAuth(() =>
@@ -568,14 +568,14 @@ export class UsersService {
 			include: { organization: true },
 		});
 		if (!member)
-			throw new NotFoundException('N?o pertences a esta organiza??o');
+			throw new NotFoundException('Não pertences a esta organização');
 		if (member.role === 'owner') {
 			const owners = await this.prisma.member.count({
 				where: { organizationId, role: 'owner' },
 			});
 			if (owners <= 1) {
 				throw new ConflictException(
-					'O owner ?nico n?o pode sair da organiza??o sem transferir ownership',
+					'O owner único não pode sair da organização sem transferir ownership',
 				);
 			}
 		}

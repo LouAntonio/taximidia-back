@@ -1,4 +1,4 @@
-﻿# Autenticação & Controlo de Acesso (RBAC)
+# Autenticação & Controlo de Acesso (RBAC)
 
 Fonte: `src/auth/auth.ts`, `src/auth/auth.module.ts`, `src/auth/access-control/*`, `prisma/schema.prisma`, `src/notifications/*`, `src/queues/bull-board.middleware.ts`.
 
@@ -97,25 +97,25 @@ UsersModule (src/users/*) complementa os endpoints nativos do Better Auth (/api/
 
 Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o utilizador por email (best-effort, fila de notificações).
 
-## 6. M?dulo Organizations (`/organizations` e `/admin/organizations`)
+## 6. Módulo Organizations (`/organizations` e `/admin/organizations`)
 
-`OrganizationsModule` complementa o Better Auth organization plugin com regras de neg?cio, auditoria e perfis por tipo.
+`OrganizationsModule` complementa o Better Auth organization plugin com regras de negócio, auditoria e perfis por tipo.
 
-### Tipos e pap?is
+### Tipos e papéis
 - Tipos: `ADVERTISER`, `FLEET_PARTNER`.
-- Pap?is de membro: `owner`, `admin`, `campaign_manager`, `billing_manager`, `fleet_supervisor`, `viewer`.
-- Compatibilidade tipo?papel ? validada na camada Nest e nos hooks Better Auth.
+- Papéis de membro: `owner`, `admin`, `campaign_manager`, `billing_manager`, `fleet_supervisor`, `viewer`.
+- Compatibilidade tipo/papel é validada na camada Nest e nos hooks Better Auth.
 
-### Self-service (`/organizations/:id`, membro autenticado; owner/admin para gest?o)
+### Self-service (`/organizations/:id`, membro autenticado; owner/admin para gestão)
 - `GET /organizations/:id` ? detalhe, membros, convites pendentes, onboarding.
 - `PATCH /organizations/:id` ? dados comuns (step-up).
 - `PUT /organizations/:id/profile` ? perfil comum + perfil por tipo (step-up).
 - `GET /organizations/:id/profile` ? perfil comum + advertiser/fleet profile; payout mascarado.
 - `PUT /organizations/:id/advertiser/billing-profile` ? billing profile ADVERTISER (step-up).
 - `PUT /organizations/:id/fleet/payout-profile` ? payout profile FLEET_PARTNER (step-up; estado interno `PENDING_VERIFICATION`, sem integra??o de payout real).
-- `POST /organizations/:id/logo/uploads|confirm` / `DELETE /organizations/:id/logo` ? logo via R2 (512x512 JPEG), requer R2/URL p?blica.
+- `POST /organizations/:id/logo/uploads|confirm` / `DELETE /organizations/:id/logo` — logo via R2 (512x512 JPEG), requer R2/URL pública.
 - `GET/PATCH/DELETE /organizations/:id/members...` ? listar/convidar/alterar role/remover membros.
-- `POST /organizations/:id/ownership/transfer` ? transfer?ncia de owner (step-up, owner ?nico protegido).
+- `POST /organizations/:id/ownership/transfer` ? transferência de owner (step-up, owner único protegido).
 - `GET /organizations/:id/invitations` + `cancel/resend`.
 
 ### Administra??o (`/admin/organizations`, ADMIN)
@@ -123,16 +123,16 @@ Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o u
 - `GET/PATCH /admin/organizations/:id`
 - `POST /admin/organizations/:id/suspend|unsuspend|soft-delete|restore` (soft-delete liberta slug).
 
-Muta??es sens?veis exigem step-up/rate limit e registam `AuditLog` (`org.*`).
+Mutações sensíveis exigem step-up/rate limit e registam `AuditLog` (`org.*`).
 
-## 7. Rate limiting, sess?es e pol?tica de senha
+## 7. Rate limiting, sessões e política de senha
 
-- Global: `RedisThrottlerGuard` (depois do `BetterAuthModule`) conta por `user.id` quando autenticado ou por IP an?nimo, com contadores em Redis (`RedisThrottlerStorage`), limite por omiss?o 100 pedidos / 60 s.
-- Espec?fico (Nest `@Throttle`): limites mais baixos em muta??es sens?veis de `/users/me` e `/admin/users` (senha/email/link/unlink/sess?es/avatar/delete/ban/role/restore/etc.).
-- Sess?o (Better Auth): `expiresIn=7d`, `updateAge=24h`, `freshAge=15m`.
-- Step-up: a??es sens?veis exigem sess?o fresh ou confirma??o da senha actual (`currentPassword`/endpoint `POST /users/me/step-up`).
-- Password policy: min 8, max 128, pelo menos 1 letra e 1 n?mero; `revokeSessionsOnPasswordReset=true`.
-- `/health` e `/ready` usam `@SkipThrottle()`. `helmet()` protege cabe?alhos HTTP e `app.enableCors()` usa `TRUSTED_ORIGINS`.
+- Global: `RedisThrottlerGuard` (depois do `BetterAuthModule`) conta por `user.id` quando autenticado ou por IP anónimo, com contadores em Redis (`RedisThrottlerStorage`), limite por omissão 100 pedidos / 60 s.
+- Específico (Nest `@Throttle`): limites mais baixos em mutações sensíveis de `/users/me` e `/admin/users` (senha/email/link/unlink/sessões/avatar/delete/ban/role/restore/etc.).
+- Sessão (Better Auth): `expiresIn=7d`, `updateAge=24h`, `freshAge=15m`.
+- Step-up: ações sensíveis exigem sessão fresh ou confirmação da senha actual (`currentPassword`/endpoint `POST /users/me/step-up`).
+- Password policy: min 8, max 128, pelo menos 1 letra e 1 número; `revokeSessionsOnPasswordReset=true`.
+- `/health` e `/ready` usam `@SkipThrottle()`. `helmet()` protege cabeçalhos HTTP e `app.enableCors()` usa `TRUSTED_ORIGINS`.
 
 ## 8. Testes
 

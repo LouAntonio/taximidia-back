@@ -97,7 +97,7 @@ export class MediaController {
 		);
 	}
 
-	/** Limpeza manual imediata (tamb�m corre de hora a hora via scheduler). */
+	/** Limpeza manual imediata (também corre de hora a hora via scheduler). */
 	@Post('cleanup')
 	@Roles(['ADMIN'])
 	@HttpCode(HttpStatus.OK)

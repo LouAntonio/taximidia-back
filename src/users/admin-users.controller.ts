@@ -1,4 +1,4 @@
-﻿import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import {
 	Body,
 	Controller,

@@ -83,6 +83,6 @@ npx prisma migrate dev --name <descricao>
 ```
 
 
-## 8. Organizations (campos de neg?cio)
+## 8. Organizations (campos de negócio)
 
-`Organization` mant?m campos Better Auth (`name/slug/logo/metadata/type`) e campos de neg?cio: `logoKey` (R2), contactos/fiscais (`billingEmail`, `phone`, `taxId`, `address`, `city`, `country`), `profile` JSON (perfis por tipo: advertiser/fleet/billing/payout), `onboardingCompletedAt`, `suspendedAt/suspensionReason`, `deletedAt`. Soft-delete liberta slug (`slug:deleted:<id>`).
+`Organization` mantém campos Better Auth (`name/slug/logo/metadata/type`) e campos de negócio: `logoKey` (R2), contactos/fiscais (`billingEmail`, `phone`, `taxId`, `address`, `city`, `country`), `profile` JSON (perfis por tipo: advertiser/fleet/billing/payout), `onboardingCompletedAt`, `suspendedAt/suspensionReason`, `deletedAt`. Soft-delete liberta slug (`slug:deleted:<id>`).
