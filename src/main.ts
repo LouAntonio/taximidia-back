@@ -65,7 +65,7 @@ async function bootstrap() {
 		.addTag('common', 'Comum');
 
 	const document = SwaggerModule.createDocument(app, docConfig.build());
-	SwaggerModule.setup('api-docs', app, document);
+	SwaggerModule.setup('docs', app, document);
 
 	await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');
 }
