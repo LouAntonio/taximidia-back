@@ -141,16 +141,16 @@ export class MediaController {
 
 	@Delete('creatives/:id')
 	@HttpCode(HttpStatus.OK)
-	softDelete(
+	async softDelete(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		void this.media.softDelete(
+		const result = await this.media.softDelete(
 			params.id,
 			session.user.id,
 			String(session.user.role ?? 'USER'),
 			session.session?.activeOrganizationId,
 		);
-		return formatResponse(HttpStatus.OK, true, null, 'Creative removido');
+		return formatResponse(HttpStatus.OK, true, result, 'Creative removido');
 	}
 }

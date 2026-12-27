@@ -112,13 +112,14 @@ export class FleetController {
 	}
 
 	@Delete('vehicles/:id')
-	@HttpCode(204)
+	@HttpCode(HttpStatus.OK)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
-	softDeleteVehicle(
+	async softDeleteVehicle(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		void this.fleet.softDeleteVehicle(params.id, session.user.id);
+		await this.fleet.softDeleteVehicle(params.id, session.user.id);
+		return formatResponse(HttpStatus.OK, true, null, 'Veículo removido');
 	}
 
 	@Get('sim-cards')
@@ -167,13 +168,14 @@ export class FleetController {
 	}
 
 	@Delete('sim-cards/:id')
-	@HttpCode(204)
+	@HttpCode(HttpStatus.OK)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
-	softDeleteSimCard(
+	async softDeleteSimCard(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		void this.fleet.softDeleteSimCard(params.id, session.user.id);
+		await this.fleet.softDeleteSimCard(params.id, session.user.id);
+		return formatResponse(HttpStatus.OK, true, null, 'Sim card removido');
 	}
 
 	@Get('screens')
@@ -218,12 +220,13 @@ export class FleetController {
 	}
 
 	@Delete('screens/:id')
-	@HttpCode(204)
+	@HttpCode(HttpStatus.OK)
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
-	softDeleteScreen(
+	async softDeleteScreen(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
 	) {
-		void this.fleet.softDeleteScreen(params.id, session.user.id);
+		await this.fleet.softDeleteScreen(params.id, session.user.id);
+		return formatResponse(HttpStatus.OK, true, null, 'Tela removida');
 	}
 }
