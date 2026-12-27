@@ -19,6 +19,7 @@ O helper único é `generateUuidV7()` em `src/common/ids.ts` (baseado em `uuid`,
 | Modelo | `deletedAt` | Motivo |
 | :--- | :---: | :--- |
 | `User` | Sim | Conta removida mantém histórico de auditoria (`AuditLog.actorUserId`, `createdById`, `reviewedById`) |
+| `Organization` | Sim | Organização removida liberta o slug (`slug:deleted:<id>`) e mantém histórico |
 | `Vehicle` | Sim | Histórico de frota e `GpsPosition`/`ImpressionEvent` |
 | `SimCard` | Sim | Histórico de chips e números |
 | `Screen` | Sim | Histórico de placas/ecrãs |
@@ -28,7 +29,7 @@ O helper único é `generateUuidV7()` em `src/common/ids.ts` (baseado em `uuid`,
 | `Invoice` | Sim | Faturas anuladas para auditoria financeira |
 | `PaymentProof` | Sim | Comprovativos rejeitados/retirados |
 | `Payout` | Sim | Repasses históricos |
-| `Session`, `Account`, `Verification`, `Organization`, `Member`, `Invitation` | Não | Geridos pelo Better Auth, que não filtra `deletedAt` |
+| `Session`, `Account`, `Verification`, `Member`, `Invitation` | Não | Geridos pelo Better Auth, que não filtra `deletedAt` |
 | `GpsPosition`, `ImpressionEvent`, `AuditLog`, `DeviceSyncLog`, `ProofScreenshot`, `VehicleDailyMetric`, `Notification` | Não | Append-only / estado gerido por jobs; sem `deletedAt` |
 | `CampaignZone`, `CampaignCreative`, `VehicleZone`, `CampaignVehicle` | Não | Tabelas de junção/resolução sem identidade própria |
 

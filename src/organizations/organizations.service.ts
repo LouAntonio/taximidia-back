@@ -298,7 +298,7 @@ export class OrganizationsService {
 				select: { id: true },
 			});
 			if (existing && existing.id !== orgId)
-				throw new ConflictException('Slug j? está em uso');
+				throw new ConflictException('Slug já está em uso');
 		}
 
 		const updated = await this.prisma.organization.update({
@@ -670,7 +670,7 @@ export class OrganizationsService {
 		if (!invitation) throw new NotFoundException('Convite não encontrado');
 		if (invitation.status !== 'pending')
 			throw new BadRequestException(
-				'S? convites pendentes podem ser reenviados',
+				'Só convites pendentes podem ser reenviados',
 			);
 		// Better Auth não tem resend nativo simples; recriamos convite (cancel+invite) mantendo role/email.
 		await this.callAuth(() =>
@@ -1213,7 +1213,7 @@ export class OrganizationsService {
 				select: { id: true },
 			});
 			if (existing && existing.id !== id)
-				throw new ConflictException('Slug j? está em uso');
+				throw new ConflictException('Slug já está em uso');
 		}
 		const updated = await this.prisma.organization.update({
 			where: { id },

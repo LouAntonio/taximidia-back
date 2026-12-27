@@ -81,7 +81,7 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
    - Worker BullMQ baixa em velocidade de datacenter, converte via `execa` (`ffmpeg`/`ffprobe`) ou `sharp` para `240×80` px (H.264, 30 fps, sem áudio, ~2 MB), calcula `fileMd5` e `fileSize`, sobe para `ready-media` no R2 e apaga `/tmp`.
 4. **Faturamento (Angola) & Moderação:**
    - Referência Multicaixa / MCX Express (webhook) ou transferência IBAN (aprovação financeira no Backoffice); faturas PDF geradas com `pdfkit`.
-   - Toda a comunicação externa (OTP, moderação, faturas, alertas técnicos) sai via Resend + centro de notificações in-app.
+   - Toda a comunicação externa (magic link, verificação/reset, moderação, faturas, alertas técnicos) sai via Resend + centro de notificações in-app.
 5. **Despacho & Proof-of-Play (BullMQ -> Gateway):**
    - Playlists segmentadas enviadas com regras offline `playControl` + `fileMd5` (deduplicação para poupar 4G).
    - Rastreio por `DeviceSyncLog`, capturas visuais via `/api/screenshot` (`ProofScreenshot`) e consolidação diária (`VehicleDailyMetric`).
@@ -99,9 +99,9 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
 | **React (Vite) + TanStack Query** | SPA dividida em **Portal Anunciante**, **Portal Parceiro de Frota** e **Backoffice**. Inclui **Cropper 3:1**, simulador LED `240×80`, centro de notificações e `@nestjs/observe-browser`. |
 | **Mapbox GL JS + `mapbox-gl-draw`** | Renderização vetorial de Luanda, seleção interativa de zonas para anunciantes, Geocoding de endereços e editor de polígonos GeoJSON no Backoffice. |
 | **NestJS (Express) + Zod** | Backend modular (`Auth`, `Zones`, `Media`, `Fleet`, `Campaigns`, `Huidu`, `Billing`, `Notifications`, `Audit`); validação com `StandardSchemaValidationPipe`; proteção com `helmet` e `@nestjs/throttler`. |
-| **Better Auth** | Sessões, OTP/E-mail via Resend, plugin **Organizations** (`ADVERTISER`, `FLEET_PARTNER`) e plugin **Admin/Roles**; geração de IDs UUIDv7. |
+| **Better Auth** | Sessões, magic link e links de verificação/reset via Resend (sem códigos `emailOTP`), plugin **Organizations** (`ADVERTISER`, `FLEET_PARTNER`) e plugin **Admin/Roles**; geração de IDs UUIDv7. |
 | **PostgreSQL + PostGIS + Prisma 7** | Imagem `postgis/postgis:17-3.5` em dev (`16-3.4` previsto no SD original). Configurado via `prisma.config.ts` (`@prisma/adapter-pg`, `pg`) e `prisma/schema.prisma`. Guarda negócio, geometrias `GIST` (mantidas por triggers), `AuditLog`, IDs `UUID` (UUIDv7) e `deletedAt` nas entidades de domínio. |
-| **Redis + Redis GEO + BullMQ** | **Redis** guarda telemetria quente e coordenadas `GEOADD`/`GEOSEARCH`. **BullMQ** gere filas (`media-transcode`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`). |
+| **Redis + Redis GEO + BullMQ** | **Redis** guarda telemetria quente e coordenadas `GEOADD`/`GEOSEARCH`. **BullMQ** gere as 6 filas registadas (`media-transcode`, `media-cleanup`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`). |
 | **FFmpeg (`execa`) + Sharp** | Worker BullMQ executa binários `ffmpeg`/`ffprobe` via **`execa`** (sem `fluent-ffmpeg`) para vídeos `240×80` + **`sharp`** para imagens + `node:crypto` para `MD5`. |
 
 ### Armazenamento, Backup Frio, Hardware, Mensageria & Observabilidade
@@ -158,12 +158,14 @@ O que está **implementado neste repositório** face ao SD DT (alvo de arquitect
 | :--- | :--- | :--- |
 | Base de dados | PostgreSQL + PostGIS `17-3.5`, Prisma 7, migration inicial com PostGIS/triggers + migration de timezone `Africa/Luanda` (`ALTER DATABASE ... SET timezone`) | PostgreSQL 16 + PostGIS 3.4 |
 | IDs | UUIDv7 gerados no backend em todas as tabelas (`@default(uuid(7)) @db.Uuid` + `advanced.database.generateId` no Better Auth), incluindo `X-Request-Id` | — |
-| Soft delete | `deletedAt` em `User` + 9 entidades de domínio; `User` não abre sessão após apagamento | — |
-| Autenticação | Better Auth (email/password, Google OAuth, magic link enfileirado via Resend, bearer, admin, organizations) com RBAC de dois níveis conforme o código | Resend para todos os e-mails |
+| Soft delete | `deletedAt` em `User` + `Organization` + 9 entidades de domínio (11 modelos no total); `User` não abre sessão após apagamento | — |
+| Autenticação | Better Auth (email/password, Google OAuth, magic link enfileirado via Resend, bearer, admin, organizations) com RBAC de dois níveis conforme o código; `UsersModule` e `OrganizationsModule` implementados. Sem senha usa-se **Magic Link** e links de verificação/reset via Resend (sem códigos `emailOTP`) | Resend para todos os e-mails |
 | Geoespacial | `GeoRepository` com `ST_DWithin`, `ST_Within`, `ST_GeomFromGeoJSON` e índices GiST | Mapbox GL JS + `mapbox-gl-draw` no frontend |
 | Observabilidade | `@nestjs/observe` (opcional), `nestjs-pino` JSON com `X-Request-Id` e timestamps de Luanda, `@nestjs/throttler` com storage Redis, Bull Board em `/admin/queues` (RBAC `ADMIN`), `/health` e `/ready` (`@nestjs/terminus` + Postgres/Redis/BullMQ) | `@nestjs/observe-browser` no frontend |
-| Mensageria | Redis (`ioredis`), `@nestjs/bullmq` com filas `media-transcode`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`; worker de e-mail via Resend; `@nestjs/schedule` | Workers de domínio (FFmpeg/Sharp, Huidu, limpeza) |
-| Infraestrutura | `Caddyfile`, `Dockerfile` (com `ffmpeg`) e `docker-compose.yml` (Postgres, Redis, API, Caddy); `TZ=Africa/Luanda` em scripts, contentores, Postgres e logs | Deploy na Contabo |
-| Mídia, pagamentos, backups | Ainda não implementados | R2 + FFmpeg/Sharp, Multicaixa/PDFKit, WAL-G + B2 WORM + Healthchecks.io |
+| Mensageria | Redis (`ioredis`), `@nestjs/bullmq` com as 6 filas registadas (`media-transcode`, `media-cleanup`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`); workers implementados de e-mail (Resend) e de media (transcode/cleanup), restantes apenas registados; `@nestjs/schedule` | Workers de domínio (Huidu, limpeza nocturna) |
+| Infraestrutura | `Caddyfile`, `Dockerfile` (com `ffmpeg`) e `docker-compose.yml` (Postgres, Redis, API, Caddy, serviço `backup` com profile); `TZ=Africa/Luanda` em scripts, contentores, Postgres e logs | Deploy na Contabo |
+| Mídia | `MediaModule` implementado (R2 presigned PUT/GET, transcodificação FFmpeg/Sharp 240×80 com deduplicação MD5, `media-cleanup` horário com retenção/purge) | — |
+| Pagamentos | Ainda não implementado | Multicaixa/MCX Express, PDFKit, repasses |
+| Backups frios | Implementado: `pg_dump` diário `zstd`+`age` e WAL-G/PITR para Backblaze B2 (Object Lock), vigiado por Healthchecks.io — ver [05-backup-restauro.md](./05-backup-restauro.md) | — |
 
 **Roles e organizações:** prevalecem sempre os valores do código — `GlobalRole` (`ADMIN`, `MODERATOR`, `FLEET_MANAGER`, `FINANCE`, `USER`), `OrganizationType` (`ADVERTISER`, `FLEET_PARTNER`) e `MemberRole` (`owner`, `admin`, `campaign_manager`, `billing_manager`, `viewer`, `fleet_supervisor`). Não existe `AGENCY`.

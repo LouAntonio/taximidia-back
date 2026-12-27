@@ -80,12 +80,12 @@ UsersModule (src/users/*) complementa os endpoints nativos do Better Auth (/api/
 - POST /users/me/set-password — define senha para contas OAuth sem senha local (falha se já existir).
 - GET /users/me/accounts / POST /users/me/accounts/link / POST /users/me/accounts/unlink — gestão de contas Google; não permite remover a única conta de acesso.
 - GET /users/me/sessions / POST /users/me/sessions/revoke / POST /users/me/sessions/revoke-others — sessões activas com metadados de dispositivo (User-Agent parseado) e marcação da sessão actual.
-- POST /users/me/avatar/uploads / POST /users/me/avatar/confirm / DELETE /users/me/avatar — avatar via R2 (aw-uploads/avatars/{userId}/{uuid} -> processamento Sharp 512×512 JPEG -> eady-media/avatars/...), actualiza User.avatarKey/User.image; requer R2 e R2_PUBLIC_BASE_URL.
+- POST /users/me/avatar/uploads / POST /users/me/avatar/confirm / DELETE /users/me/avatar — avatar via R2 (raw-uploads/avatars/{userId}/{uuid} -> processamento Sharp 512×512 JPEG -> ready-media/avatars/...), actualiza User.avatarKey/User.image; requer R2 e R2_PUBLIC_BASE_URL.
 - DELETE /users/me — soft-delete da própria conta (exige senha actual quando existe conta credential); revoga sessões e liberta o email (email:deleted:<id>).
 
 ### Administração (/admin/users, papel global ADMIN)
 
-- GET /admin/users — listagem paginada com filtros (search, ole, anned, deleted).
+- GET /admin/users — listagem paginada com filtros (search, role, banned, deleted).
 - GET /admin/users/:id — detalhe com organizações, contas, convites emitidos, contagens e auditoria recente.
 - POST /admin/users / PATCH /admin/users/:id — criação/actualização administrativa (Better Auth admin API).
 - POST /admin/users/:id/change-email — troca administrativa imediata (emailVerified=false) e revoga sessões.
@@ -93,7 +93,7 @@ UsersModule (src/users/*) complementa os endpoints nativos do Better Auth (/api/
 - POST /admin/users/:id/ban / unban — bloqueio/desbloqueio (Better Auth).
 - POST /admin/users/:id/set-password — redefine senha e revoga sessões.
 - GET/POST /admin/users/:id/sessions/* — listar/revogar sessões.
-- POST /admin/users/:id/soft-delete / estore — soft-delete/restauro com protecção do último ADMIN; restore só se o email original estiver livre.
+- POST /admin/users/:id/soft-delete / restore — soft-delete/restauro com protecção do último ADMIN; restore só se o email original estiver livre.
 
 Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o utilizador por email (best-effort, fila de notificações).
 
@@ -107,19 +107,19 @@ Todas as mutações sensíveis registam AuditLog (user.*) e tentam notificar o u
 - Compatibilidade tipo/papel é validada na camada Nest e nos hooks Better Auth.
 
 ### Self-service (`/organizations/:id`, membro autenticado; owner/admin para gestão)
-- `GET /organizations/:id` ? detalhe, membros, convites pendentes, onboarding.
-- `PATCH /organizations/:id` ? dados comuns (step-up).
-- `PUT /organizations/:id/profile` ? perfil comum + perfil por tipo (step-up).
-- `GET /organizations/:id/profile` ? perfil comum + advertiser/fleet profile; payout mascarado.
-- `PUT /organizations/:id/advertiser/billing-profile` ? billing profile ADVERTISER (step-up).
-- `PUT /organizations/:id/fleet/payout-profile` ? payout profile FLEET_PARTNER (step-up; estado interno `PENDING_VERIFICATION`, sem integra??o de payout real).
+- `GET /organizations/:id` — detalhe, membros, convites pendentes, onboarding.
+- `PATCH /organizations/:id` — dados comuns (step-up).
+- `PUT /organizations/:id/profile` — perfil comum + perfil por tipo (step-up).
+- `GET /organizations/:id/profile` — perfil comum + advertiser/fleet profile; payout mascarado.
+- `PUT /organizations/:id/advertiser/billing-profile` — billing profile ADVERTISER (step-up).
+- `PUT /organizations/:id/fleet/payout-profile` — payout profile FLEET_PARTNER (step-up; estado interno `PENDING_VERIFICATION`, sem integração de payout real).
 - `POST /organizations/:id/logo/uploads|confirm` / `DELETE /organizations/:id/logo` — logo via R2 (512x512 JPEG), requer R2/URL pública.
-- `GET/PATCH/DELETE /organizations/:id/members...` ? listar/convidar/alterar role/remover membros.
-- `POST /organizations/:id/ownership/transfer` ? transferência de owner (step-up, owner único protegido).
+- `GET/PATCH/DELETE /organizations/:id/members...` — listar/convidar/alterar role/remover membros.
+- `POST /organizations/:id/ownership/transfer` — transferência de owner (step-up, owner único protegido).
 - `GET /organizations/:id/invitations` + `cancel/resend`.
 
-### Administra??o (`/admin/organizations`, ADMIN)
-- `GET /admin/organizations` ? filtros `type`, `status`, `search`, pagina??o/ordena??o.
+### Administração (`/admin/organizations`, ADMIN)
+- `GET /admin/organizations` — filtros `type`, `status`, `search`, paginação/ordenação.
 - `GET/PATCH /admin/organizations/:id`
 - `POST /admin/organizations/:id/suspend|unsuspend|soft-delete|restore` (soft-delete liberta slug).
 

@@ -161,6 +161,12 @@ export function createAuth(
 					input: false,
 					returned: false,
 				},
+				avatarKey: {
+					type: 'string',
+					required: false,
+					input: false,
+					returned: false,
+				},
 			},
 		},
 		databaseHooks: {
