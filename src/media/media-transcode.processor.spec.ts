@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
+import { getRequestId } from '../common/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MediaTranscoder } from './media-transcoder.js';
 import { MediaTranscodeProcessor } from './media-transcode.processor.js';
@@ -104,6 +105,33 @@ describe('MediaTranscodeProcessor', () => {
 				}),
 			}),
 		);
+	});
+
+	it('restaura o requestId do job durante o processamento (logs/audit)', async () => {
+		let requestIdDuringTranscode: string | null = null;
+		transcoder.transcode.mockImplementation(async () => {
+			requestIdDuringTranscode = getRequestId();
+			return {
+				output: Buffer.from('ready-bytes'),
+				thumbnail: Buffer.from('thumb-bytes'),
+				mimeType: 'video/mp4',
+				durationSeconds: 10,
+				width: 240,
+				height: 80,
+			};
+		});
+
+		await processor.process({
+			data: {
+				creativeId: CREATIVE_ID,
+				correlationId: 'corr-1',
+				requestId: 'req-transcode-9',
+			},
+			attemptsMade: 0,
+			opts: { attempts: 3 },
+		} as never);
+
+		expect(requestIdDuringTranscode).toBe('req-transcode-9');
 	});
 
 	it('deduplica por MD5 reutilizando a ready-key de outro criativo READY', async () => {

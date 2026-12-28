@@ -2,6 +2,7 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Job, Queue } from 'bullmq';
+import { requestIdStorage } from '../common/request-context.js';
 import type { Env } from '../config/env.validation.js';
 import { QUEUES } from '../queues/queues.constants.js';
 import { MediaService } from './media.service.js';
@@ -58,8 +59,23 @@ export class MediaCleanupProcessor extends WorkerHost implements OnModuleInit {
 		}
 	}
 
-	async process(_job: Job): Promise<void> {
-		const summary = await this.media.runCleanup(null);
-		this.logger.log(`Media cleanup concluído: ${JSON.stringify(summary)}`);
+	async process(job: Job): Promise<void> {
+		const run = async () => {
+			const summary = await this.media.runCleanup(null);
+			this.logger.log(
+				`Media cleanup concluído: ${JSON.stringify(summary)}`,
+			);
+		};
+		// Jobs manuais (POST /media/cleanup) trazem requestId/correlationId;
+		// o scheduler horário não tem request associado.
+		const data = job.data as
+			| { requestId?: string; correlationId?: string }
+			| undefined;
+		const requestId = data?.requestId ?? data?.correlationId;
+		if (requestId) {
+			await requestIdStorage.run(requestId, run);
+			return;
+		}
+		await run();
 	}
 }

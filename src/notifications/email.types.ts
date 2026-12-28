@@ -4,4 +4,6 @@ export interface EmailJobData {
 	html: string;
 	text?: string;
 	from?: string;
+	/** X-Request-Id do request que enfileirou o email (propagação para workers/audit). */
+	requestId?: string;
 }

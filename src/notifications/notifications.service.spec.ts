@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { requestIdStorage } from '../common/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QUEUES } from '../queues/queues.constants.js';
 import { NotificationsService } from './notifications.service.js';
@@ -116,5 +117,38 @@ describe('NotificationsService', () => {
 			expect.objectContaining({ jobId: 'job-1', attempts: 3 }),
 		);
 		expect(QUEUES.NOTIFICATIONS).toBe('notifications');
+	});
+
+	it('enqueueEmail injeta o X-Request-Id do contexto quando ausente', async () => {
+		await requestIdStorage.run('req-origem-1', () =>
+			service.enqueueEmail({
+				to: 'a@b.ao',
+				subject: 'S',
+				text: 'T',
+				html: '<p>T</p>',
+			}),
+		);
+		expect(queue.add).toHaveBeenCalledWith(
+			'send-email',
+			expect.objectContaining({ requestId: 'req-origem-1' }),
+			expect.anything(),
+		);
+	});
+
+	it('enqueueEmail não sobrescreve um requestId explícito do payload', async () => {
+		await requestIdStorage.run('req-contexto', () =>
+			service.enqueueEmail({
+				to: 'a@b.ao',
+				subject: 'S',
+				text: 'T',
+				html: '<p>T</p>',
+				requestId: 'req-explicito',
+			}),
+		);
+		expect(queue.add).toHaveBeenCalledWith(
+			'send-email',
+			expect.objectContaining({ requestId: 'req-explicito' }),
+			expect.anything(),
+		);
 	});
 });

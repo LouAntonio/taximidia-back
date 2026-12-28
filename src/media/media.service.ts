@@ -51,6 +51,8 @@ const WRITE_ROLES = new Set(['owner', 'admin', 'campaign_manager']);
 export interface MediaJobData {
 	creativeId: string;
 	correlationId: string;
+	/** X-Request-Id do request originário, restaurado no worker via AsyncLocalStorage. */
+	requestId?: string;
 }
 
 export interface MediaCleanupSummary {
@@ -431,7 +433,7 @@ export class MediaService {
 		await this.queues.enqueue<MediaJobData>(
 			QUEUES.MEDIA_TRANSCODE,
 			'transcode',
-			{ creativeId, correlationId },
+			{ creativeId, correlationId, requestId: correlationId },
 			{ jobId },
 		);
 		await this.audit.record({

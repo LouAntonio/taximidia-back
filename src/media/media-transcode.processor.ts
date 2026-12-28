@@ -6,6 +6,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { AuditService } from '../audit/audit.service.js';
+import { requestIdStorage } from '../common/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QUEUES } from '../queues/queues.constants.js';
 import { MAX_UPLOAD_BYTES } from './media.schemas.js';
@@ -37,6 +38,19 @@ export class MediaTranscodeProcessor extends WorkerHost {
 	}
 
 	async process(job: Job<MediaJobData>): Promise<void> {
+		// Restaura o X-Request-Id do request que enfileirou o job, para que
+		// logs e AuditService.record() dentro do worker o registem.
+		const requestId = job.data.requestId ?? job.data.correlationId;
+		if (requestId) {
+			await requestIdStorage.run(requestId, () =>
+				this.processJob(job),
+			);
+			return;
+		}
+		await this.processJob(job);
+	}
+
+	private async processJob(job: Job<MediaJobData>): Promise<void> {
 		const { creativeId, correlationId } = job.data;
 		const creative = await this.prisma.creative.findUnique({
 			where: { id: creativeId },

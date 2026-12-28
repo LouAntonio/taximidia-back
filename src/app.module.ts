@@ -2,7 +2,6 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
-import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller';
 import { AuditModule } from './audit/audit.module.js';
@@ -30,12 +29,23 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 			isGlobal: true,
 			validate: validateEnv,
 		}),
-		ObserveModule.forRoot({
-			appKey: process.env.OBSERVE_APP_KEY ?? '',
-			appSecret: process.env.OBSERVE_APP_SECRET ?? '',
-			serviceId: 'taximidia',
-			enabled: Boolean(process.env.OBSERVE_APP_KEY),
-			http: { ignore: ['/health', '/ready'] },
+		// forRootAsync: lê as credenciais já validadas pelo ConfigModule,
+		// nunca `process.env` antes de o `.env` ser carregado.
+		ObserveModule.forRootAsync({
+			inject: [ConfigService],
+			useFactory: (config: ConfigService<Env, true>) => {
+				const appKey =
+					config.get('OBSERVE_APP_KEY', { infer: true }) ?? '';
+				return {
+					appKey,
+					appSecret:
+						config.get('OBSERVE_APP_SECRET', { infer: true }) ??
+						'',
+					serviceId: 'taximidia',
+					enabled: Boolean(appKey),
+					http: { ignore: ['/health', '/ready'] },
+				};
+			},
 		}),
 		// Logging: nível + props de contexto + redaction.
 		// O pino-http level/props vêm de createLoggerParams().
@@ -52,7 +62,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		}),
 		RedisModule,
 		PrismaModule,
-		ScheduleModule.forRoot(),
+		// Sem ScheduleModule: o único agendamento é o Job Scheduler do
+		// BullMQ (media-cleanup). Reintroduzir só com um @Cron real.
 		CommonModule,
 		AuditModule,
 		GeoModule,

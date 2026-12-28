@@ -3,6 +3,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import type { NotificationType } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { getRequestId } from '../common/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { defaultJobOptions, QUEUES } from '../queues/queues.constants.js';
 import type { EmailJobData } from './email.types.js';
@@ -30,7 +31,13 @@ export class NotificationsService {
 	) {}
 
 	async enqueueEmail(data: EmailJobData, jobId?: string): Promise<void> {
-		await this.queue.add('send-email', data, {
+		// Propaga o X-Request-Id do request corrente para o worker, sem
+		// sobrescrever um requestId já definido pelo chamador.
+		const requestId = data.requestId ?? getRequestId() ?? undefined;
+		const payload: EmailJobData = requestId
+			? { ...data, requestId }
+			: data;
+		await this.queue.add('send-email', payload, {
 			...defaultJobOptions,
 			...(jobId ? { jobId } : {}),
 		});
