@@ -4,7 +4,7 @@ import { Resend } from 'resend';
 import type { Env } from '../config/env.validation.js';
 import type { EmailJobData } from './email.types.js';
 
-/** Envio de e-mails transaccionais via Resend (OTP, moderação, faturas, alertas). */
+/** Envio de e-mails transaccionais via Resend (magic link, verificação/reset, moderação, faturas, alertas). */
 @Injectable()
 export class ResendService {
 	private readonly logger = new Logger(ResendService.name);

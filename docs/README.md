@@ -8,6 +8,7 @@
 | [02-arquitetura-dados.md](./02-arquitetura-dados.md) | Convenções da base de dados: UUIDv7, soft deletes, migrations e PostGIS |
 | [03-autenticacao-rbac.md](./03-autenticacao-rbac.md) | Better Auth, papéis globais, organizações e controlo de acesso |
 | [04-configuracao-ambiente.md](./04-configuracao-ambiente.md) | Variáveis de ambiente, validação e ligação ao NestJS Observe |
+| [05-backup-restauro.md](./05-backup-restauro.md) | Backups frios (pg_dump/WAL-G para Backblaze B2) e procedimentos de restauro |
 
 ## Regra de ouro
 

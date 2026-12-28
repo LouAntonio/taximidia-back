@@ -46,7 +46,7 @@ Os `@unique` do Prisma são mantidos (preservam os `upsert` do seed e a validaç
 
 | Modelo | Campo(s) único(s) | Acção ao soft-deletar |
 | :--- | :--- | :--- |
-| `User` | `email` | Sufixo `deleted+<id>@deleted.invalid` |
+| `User` | `email` | `email` → `<email>:deleted:<id>` (mesmo padrão dos restantes modelos; o `restoreUserAdmin` remove o sufixo `:deleted:<id>`) |
 | `Vehicle` | `licensePlate`, `simCardId` | `licensePlate` → `<valor>:deleted:<id>`; `simCardId = null` |
 | `SimCard` | `iccid`, `phoneNumber` | `iccid` → `<valor>:deleted:<id>`; `phoneNumber = null` |
 | `Screen` | `deviceCode`, `vehicleId` | `deviceCode` → `<valor>:deleted:<id>`; `vehicleId` libertado pela política do `Vehicle` |
@@ -84,6 +84,6 @@ npx prisma migrate dev --name <descricao>
 ```
 
 
-## 8. Organizations (campos de negócio)
+## 4. Organizations (campos de negócio)
 
 `Organization` mantém campos Better Auth (`name/slug/logo/metadata/type`) e campos de negócio: `logoKey` (R2), contactos/fiscais (`billingEmail`, `phone`, `taxId`, `address`, `city`, `country`), `profile` JSON (perfis por tipo: advertiser/fleet/billing/payout), `onboardingCompletedAt`, `suspendedAt/suspensionReason`, `deletedAt`. Soft-delete liberta slug (`slug:deleted:<id>`).

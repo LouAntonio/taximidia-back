@@ -36,9 +36,9 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
         │          │           │   (FFmpeg/execa + Sharp+MD5)  │ (Sobe 240x80)
         │          │           ├── huidu-dispatch              │
         │          │           ├── fleet-health (5m)           │
-        │          │           ├── cleanup (03:00)             │
+        │          │           ├── media-cleanup (horário)     │
         │          │           └── notifications ──────────────┼──► [ Resend ]
-        │          │                  │                        │    (E-mails/OTP/
+        │          │                  │                        │    (Magic link/
         └──────────┼── (Baixa bruto   │ HTTP local + reqId     │     Faturas/Alertas)
                    │    100MB p/ /tmp)▼                        │
                    │         ┌───────────────────────┐         │
@@ -101,7 +101,7 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
 | **NestJS (Express) + Zod** | Backend modular (`Auth`, `Zones`, `Media`, `Fleet`, `Campaigns`, `Huidu`, `Billing`, `Notifications`, `Audit`); validação com `StandardSchemaValidationPipe`; proteção com `helmet` e `@nestjs/throttler`. |
 | **Better Auth** | Sessões, magic link e links de verificação/reset via Resend (sem códigos `emailOTP`), plugin **Organizations** (`ADVERTISER`, `FLEET_PARTNER`) e plugin **Admin/Roles**; geração de IDs UUIDv7. |
 | **PostgreSQL + PostGIS + Prisma 7** | Imagem `postgis/postgis:17-3.5` em dev (`16-3.4` previsto no SD original). Configurado via `prisma.config.ts` (`@prisma/adapter-pg`, `pg`) e `prisma/schema.prisma`. Guarda negócio, geometrias `GIST` (mantidas por triggers), `AuditLog`, IDs `UUID` (UUIDv7) e `deletedAt` nas entidades de domínio. |
-| **Redis + Redis GEO + BullMQ** | **Redis** guarda telemetria quente e coordenadas `GEOADD`/`GEOSEARCH`. **BullMQ** gere as 6 filas registadas (`media-transcode`, `media-cleanup`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`). |
+| **Redis + Redis GEO + BullMQ** | **Redis** guarda telemetria quente e coordenadas `GEOADD`/`GEOSEARCH`. **BullMQ** gere as 6 filas registadas (`media-transcode`, `media-cleanup`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`); `midnight-cleanup` está apenas registada, sem worker (a limpeza nocturna futura), enquanto `media-cleanup` corre de hora a hora. |
 | **FFmpeg (`execa`) + Sharp** | Worker BullMQ executa binários `ffmpeg`/`ffprobe` via **`execa`** (sem `fluent-ffmpeg`) para vídeos `240×80` + **`sharp`** para imagens + `node:crypto` para `MD5`. |
 
 ### Armazenamento, Backup Frio, Hardware, Mensageria & Observabilidade
@@ -114,7 +114,7 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
 | **WAL-G / pgBackRest + `pg_dump` + `age`** | Envia WAL contínua (5 min / PITR) + dump diário comprimido (`zstd`) e encriptado para o Backblaze B2. |
 | **Healthchecks.io** | *Dead man's switch* para vigiar a execução pontual dos backups no B2 e crons críticos. |
 | **Huidu Gateway Service** | Serviço em Docker na Contabo (IP fixo) ligando os táxis 4G ao NestJS via HTTP/JSON *(ou `realtimeServer` Node.js / WebSocket se escolherem Xixun Y12)*. |
-| **Resend + PDFKit** | **Resend** envia todos os e-mails (OTP, moderação, faturas, alertas técnicos). **PDFKit** gera faturas e relatórios *Proof-of-Play* leves em PDF. |
+| **Resend + PDFKit** | **Resend** envia todos os e-mails (magic link, verificação/reset, moderação, faturas, alertas técnicos). **PDFKit** gera faturas e relatórios *Proof-of-Play* leves em PDF. |
 | **Gateway Multicaixa (AppyPay / Proxypay)** | Referências Multicaixa / MCX Express com webhook (complementado por validação manual de comprovativo IBAN). |
 | **NestJS Observe + Pino + Bull Board + Terminus** | **`@nestjs/observe`** (tracing APM, SQL `pg`, BullMQ, profiler), **`nestjs-pino`** (logs JSON com `X-Request-Id`), **`@bull-board/nestjs`** (`/admin/queues`) e **`@nestjs/terminus`** (`GET /health` para monitor externo). |
 
@@ -127,7 +127,7 @@ Documento oficial da plataforma TaxiMidia: React + NestJS + Better Auth + Prisma
 - **Região:** Alemanha / União Europeia (EU) — sem taxa adicional de localização ($0).
 - **Regras operacionais:**
   - Taxa única de setup na 1.ª fatura mensal (~€5–€10, isenta em planos anuais).
-  - Proxy reverso **Caddy** (`Caddyfile`, SSL automático via `CADDY_DOMAIN`); bloquear portas 5432 (Postgres) e 6379 (Redis) na firewall externa; testar o restauro do Backblaze B2 mensalmente.
+  - Proxy reverso **Caddy** (`Caddyfile.template` → `Caddyfile.active`, SSL automático via `CADDY_DOMAIN`); bloquear portas 5432 (Postgres) e 6379 (Redis) na firewall externa; testar o restauro do Backblaze B2 mensalmente.
 
 ### Tabela de Custos Mensais Estimados (em USD)
 
@@ -140,7 +140,7 @@ Considerando Lançamento (100 carros) e Escala (250 carros, 500 anúncios novos/
 | **Mapbox GL JS** *(Mapas + Geocoding)* | **$0,00 / mês** | **$0,00 / mês** | Grátis até 50.000 loads e 100.000 geocodes/mês |
 | **Cloudflare R2** *(Mídia bruta 15d + vídeos prontos CDN)* | **$0,00 / mês** | **$0,00 a $0,76 / mês** | Egress = $0; 10 GB grátis cobrem os vídeos finais (~2 MB cada) |
 | **Backblaze B2** *(Backups frios BD + Object Lock)* | **$0,00 / mês** | **$0,00 / mês** | **10 GB sempre grátis** (dumps comprimidos ocupam ~1–5 GB) |
-| **Resend** *(E-mails, OTP, Faturas, Alertas)* | **$0,00 / mês** | **$0,00 a $20,00 / mês** | Grátis até 3.000 e-mails/mês; Pro ($20) até 50.000/mês |
+| **Resend** *(E-mails transaccionais, Faturas, Alertas)* | **$0,00 / mês** | **$0,00 a $20,00 / mês** | Grátis até 3.000 e-mails/mês; Pro ($20) até 50.000/mês |
 | **NestJS Observe + Healthchecks.io + Monitor Externo** | **$0,00 / mês** | **$0,00 a $29,00 / mês** | Free: 300k eventos/mês (3d retenção); Pro ($29): 30d + log streaming + alertas |
 | **Domínio (`.ao` / `.com`)** | **~$3,00 / mês** *(amortizado)* | **~$3,00 / mês** | DNS grátis na Cloudflare |
 | **TOTAL MENSAL DE NUVEM / SOFTWARE** | **~$12,50 / mês** | **~$12,50 a $62,26 / mês** | **Começa a ~$12,50/mês; $62 só quando escalar Resend Pro + Observe Pro!** |

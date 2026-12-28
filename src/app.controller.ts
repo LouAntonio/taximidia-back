@@ -8,6 +8,12 @@ export class AppController {
 	@AllowAnonymous()
 	@Get()
 	@HttpCode(HttpStatus.OK)
+	/**
+	 * Exceção deliberada ao envelope `formatResponse`: a raiz é o
+	 * contrato de probe/monitor externo (`{ status, uptime, timestamp }`
+	 * com timestamp Africa/Luanda), coberto por `app.controller.spec.ts`
+	 * e `test/app.e2e-spec.ts`. Mudar o formato exige actualizar ambos.
+	 */
 	root(@Res() res: Response) {
 		const now = new Date();
 		const formatted = now.toLocaleString('pt-PT', {

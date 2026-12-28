@@ -1,6 +1,6 @@
 # Configuração de Ambiente
 
-Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `Caddyfile`, `Dockerfile`, `src/main.ts`, `src/app.module.ts`, `src/auth/auth.ts`, `src/notifications/*`.
+Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `Caddyfile.template` (gerado para `Caddyfile.active` pelo `Makefile`), `Dockerfile`, `src/main.ts`, `src/app.module.ts`, `src/auth/auth.ts`, `src/notifications/*`.
 
 ## 1. Validação e timezone
 
@@ -44,7 +44,7 @@ Fonte: `.env.example`, `src/config/env.validation.ts`, `docker-compose.yml`, `Ca
 | `MEDIA_DELETED_RETENTION_DAYS` | Não | `30` | Retenção de tombstones antes do purge físico (só sem campanhas) |
 | `MEDIA_ORPHAN_GRACE_HOURS` | Não | `24` | Graça mínima de objectos R2 sem linha na BD antes de apagar |
 | `MEDIA_CLEANUP_CRON` | Não | `0 * * * *` | Cron (Africa/Luanda) da fila `media-cleanup`; vazio desliga o scheduler |
-| `CADDY_DOMAIN` | Não | `localhost` | Domínio servido pelo `Caddyfile` (TLS automático em produção) |
+| `CADDY_DOMAIN` | Não | `localhost` | Domínio servido pelo `Caddyfile.active` (gerado de `Caddyfile.template`; TLS automático em produção) |
 | `OBSERVE_APP_KEY` | Não | — | Chave do NestJS Observe; sem ela não há telemetria |
 | `OBSERVE_APP_SECRET` | Não | — | Segredo do NestJS Observe |
 | `BACKBLAZE_B2_*` | Serviço backup | — | Bucket B2 com Object Lock: `KEY_ID`, `APPLICATION_KEY`, `BUCKET`, `ENDPOINT` (S3), `REGION`; ver [05-backup-restauro.md](./05-backup-restauro.md) |
@@ -61,7 +61,7 @@ A containerização é operada pelo **`Makefile`** da raiz (`make help`), que us
 
 **Deploy zero-downtime blue/green:** `make up` faz o deploy inicial na cor **blue**; `make recreate` constrói a outra cor (`taximidia-api:green`/`blue`), corre as migrations Prisma one-off, sobe a nova cor, aguarda o healthcheck `GET /ready` (HEALTHCHECK da imagem), e só então troca o upstream do Caddy e para a cor antiga (**sem a remover** — `make rollback` volta a ela). O upstream ativo vive em `Caddyfile.active` (gerado pelo Makefile a partir de `Caddyfile.template`, gitignored, tal como `.active-color`); o swap é `caddy reload` via admin `localhost:2019` **dentro do contentor Caddy** (nunca publicado), sem reiniciar o edge. Migrations durante o deploy têm de ser compatíveis com a cor antiga ainda a servir (expandir antes de contrair).
 
-O `Caddyfile` limita o corpo dos pedidos a 15 MB, envia HSTS, preserva `X-Request-Id`, usa `encode zstd gzip` e regista logs JSON. Para desenvolvimento local, `docker compose up` sem `-f` carrega o `docker-compose.override.yml`, que abre loopback `127.0.0.1:5432`, `127.0.0.1:6379` e `127.0.0.1:3000` (api-blue); na Contabo usar o Makefile (override nunca é aplicado).
+O `Caddyfile.active` (gerado de `Caddyfile.template` pelo `Makefile`) limita o corpo dos pedidos a 15 MB, envia HSTS, preserva `X-Request-Id`, usa `encode zstd gzip` e regista logs JSON. Para desenvolvimento local, `docker compose up` sem `-f` carrega o `docker-compose.override.yml`, que abre loopback `127.0.0.1:5432`, `127.0.0.1:6379` e `127.0.0.1:3000` (api-blue); na Contabo usar o Makefile (override nunca é aplicado).
 
 `/health` (liveness), `/ready` (Postgres + Redis + filas BullMQ) e `/admin/queues` (Bull Board protegido por `ADMIN`) estão disponíveis no mesmo servidor.
 
