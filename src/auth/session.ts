@@ -7,7 +7,11 @@ export type Session = UserSession<Auth>;
 
 /** Nunca confiar no organizationId do cliente: usar sempre a sessão activa. */
 export function requireActiveOrganizationId(session: Session | null): string {
-	const organizationId = session?.session.activeOrganizationId;
+	const organizationId = (
+		session?.session as
+			| (Session['session'] & { activeOrganizationId?: string | null })
+			| undefined
+	)?.activeOrganizationId;
 	if (!organizationId) {
 		throw new ForbiddenException('Active organization is required');
 	}
