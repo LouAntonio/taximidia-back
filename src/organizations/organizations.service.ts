@@ -193,9 +193,34 @@ export class OrganizationsService {
 		}
 	}
 
+	/**
+	 * Mascara o número de conta de payout no perfil antes de qualquer
+	 * resposta HTTP: substitui `payoutAccountNumber` por
+	 * `payoutAccountNumberMasked` e remove o valor em claro. O valor em
+	 * repouso continua em `Organization.profile` (JSON) para uso interno
+	 * (ex.: pagamentos), mas nunca sai pela API.
+	 */
+	private sanitizeOrganizationProfile(profile: unknown): unknown {
+		if (!profile || typeof profile !== 'object') return profile;
+		const source = profile as Record<string, any>;
+		const payout = source.fleetPayout as Record<string, any> | undefined;
+		if (!payout || typeof payout !== 'object') return profile;
+		const account = payout.payoutAccountNumber;
+		if (typeof account !== 'string' || !account) return profile;
+		const { payoutAccountNumber: _removed, ...rest } = payout;
+		return {
+			...source,
+			fleetPayout: {
+				...rest,
+				payoutAccountNumberMasked: this.maskAccount(account),
+			},
+		};
+	}
+
 	private presentOrg(org: OrgWithCounts) {
 		return {
 			...org,
+			profile: this.sanitizeOrganizationProfile(org.profile),
 			status: org.deletedAt
 				? 'deleted'
 				: org.suspendedAt
@@ -1132,6 +1157,7 @@ export class OrganizationsService {
 		return {
 			items: items.map((o) => ({
 				...o,
+				profile: this.sanitizeOrganizationProfile(o.profile),
 				status: o.deletedAt
 					? 'deleted'
 					: o.suspendedAt
@@ -1189,6 +1215,7 @@ export class OrganizationsService {
 		]);
 		return {
 			...org,
+			profile: this.sanitizeOrganizationProfile(org.profile),
 			status: org.deletedAt
 				? 'deleted'
 				: org.suspendedAt

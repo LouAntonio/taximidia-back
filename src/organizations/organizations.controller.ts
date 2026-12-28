@@ -11,7 +11,6 @@ import {
 	Patch,
 	Post,
 	Put,
-	Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth } from '@nestjs/swagger';

@@ -2,7 +2,6 @@ import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import {
 	Body,
 	Controller,
-	Delete,
 	Get,
 	HttpCode,
 	HttpStatus,

@@ -163,6 +163,47 @@ describe('OrganizationsService', () => {
 		expect((result as any).slug).toContain(':deleted:org1');
 	});
 
+	it('masks payoutAccountNumber for any member, including viewer', async () => {
+		prisma.organization.findFirst.mockResolvedValue({
+			id: 'org1',
+			type: 'FLEET_PARTNER',
+			deletedAt: null,
+			suspendedAt: null,
+			billingEmail: 'billing@test.com',
+			phone: '923000000',
+			taxId: '12345',
+			address: 'Luanda',
+			city: 'Luanda',
+			profile: {
+				fleetPayout: {
+					payoutAccountNumber: 'AO060001234567890',
+					payoutBankName: 'Banco Teste',
+				},
+			},
+			onboardingCompletedAt: null,
+			_count: { members: 1, invitations: 0 },
+		});
+		prisma.member.findFirst.mockResolvedValue({
+			id: 'm1',
+			role: 'viewer',
+			organizationId: 'org1',
+			userId: 'u1',
+		});
+		prisma.member.findMany.mockResolvedValue([]);
+		prisma.invitation.findMany.mockResolvedValue([]);
+		const result = await service.getOrganizationForMember(
+			'org1',
+			'u1',
+			'USER',
+		);
+		const serialized = JSON.stringify(result);
+		expect(serialized).not.toContain('AO060001234567890');
+		const payout = (result.profile as any).fleetPayout;
+		expect(payout.payoutAccountNumber).toBeUndefined();
+		expect(payout.payoutAccountNumberMasked).toContain('7890');
+		expect(payout.payoutBankName).toBe('Banco Teste');
+	});
+
 	it('rejects restore when original slug is taken', async () => {
 		prisma.organization.findFirst.mockResolvedValue({
 			id: 'org1',

@@ -23,6 +23,19 @@ describe('validateEnv', () => {
 		);
 	});
 
+	it('valida LOG_LEVEL e SWAGGER_ENABLED', () => {
+		const env = validateEnv({
+			...base,
+			LOG_LEVEL: 'debug',
+			SWAGGER_ENABLED: 'false',
+		});
+		expect(env.LOG_LEVEL).toBe('debug');
+		expect(env.SWAGGER_ENABLED).toBe(false);
+		expect(() => validateEnv({ ...base, LOG_LEVEL: 'verbose' })).toThrow(
+			/Invalid environment variables/,
+		);
+	});
+
 	it('aceita REDIS_URL e RESEND_API_KEY', () => {
 		const env = validateEnv({
 			...base,

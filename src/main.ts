@@ -76,10 +76,17 @@ async function bootstrap() {
 			'bearer',
 		);
 
-	const document = SwaggerModule.createDocument(app, docConfig.build());
-	SwaggerModule.setup('docs', app, document, {
-		swaggerOptions: { persistAuthorization: true },
-	});
+	// Swagger UI (/docs) não é exposta em produção por omissão: apenas
+	// fora de produção, ou quando SWAGGER_ENABLED=true for explícito.
+	const swaggerEnabled =
+		config.get('SWAGGER_ENABLED', { infer: true }) ??
+		process.env.NODE_ENV !== 'production';
+	if (swaggerEnabled) {
+		const document = SwaggerModule.createDocument(app, docConfig.build());
+		SwaggerModule.setup('docs', app, document, {
+			swaggerOptions: { persistAuthorization: true },
+		});
+	}
 
 	await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');
 }

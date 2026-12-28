@@ -1,6 +1,15 @@
 import { z } from 'zod';
 
 export const envSchema = z.object({
+	// Nível de logging Pino (lido por logger.config.ts; validado aqui no arranque).
+	LOG_LEVEL: z
+		.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+		.optional(),
+	// Swagger UI em /docs: por omissão apenas fora de produção; `true` força em prod.
+	SWAGGER_ENABLED: z
+		.enum(['true', 'false'])
+		.transform((value) => value === 'true')
+		.optional(),
 	PORT: z.coerce.number().int().positive().default(3000),
 	// Timezone obrigatório em todo o projecto (API, logs, crons, Postgres, Caddy).
 	TZ: z.literal('Africa/Luanda').default('Africa/Luanda'),

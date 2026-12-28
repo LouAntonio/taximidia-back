@@ -1,13 +1,10 @@
 import { Controller, Get, Res, HttpCode, HttpStatus } from '@nestjs/common';
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
-import { AppService } from './app.service';
 import { LUANDA_TIME_ZONE } from './common/time.js';
 import type { Response } from 'express';
 
 @Controller()
 export class AppController {
-	constructor(private readonly appService: AppService) {}
-
 	@AllowAnonymous()
 	@Get()
 	@HttpCode(HttpStatus.OK)

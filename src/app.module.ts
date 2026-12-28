@@ -5,7 +5,6 @@ import { createObserveModule } from '@nestjs/observe';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { AuditModule } from './audit/audit.module.js';
 import { BetterAuthModule } from './auth/auth.module.js';
 import { CommonModule } from './common/common.module.js';
@@ -69,6 +68,5 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		HealthModule,
 	],
 	controllers: [AppController],
-	providers: [AppService],
 })
 export class AppModule {}
