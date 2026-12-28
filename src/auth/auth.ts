@@ -248,6 +248,27 @@ export function createAuth(
 				roles: organizationRoles,
 				allowUserToCreateOrganization: async (user) =>
 					user.role === 'USER' || user.role === 'ADMIN',
+				async sendInvitationEmail(data) {
+					const inviteUrl = `${siteUrl}/app/convites?convite=${encodeURIComponent(data.id)}`;
+					const subject = `Convite para ${data.organization.name} na T�xiM�dia`;
+					const text = `Foi convidado para a organiza��o ${data.organization.name} na T�xiM�dia. Aceite o convite aqui: ${inviteUrl}`;
+					const html = renderBrandedEmail({
+						siteUrl,
+						title: 'Convite para organiza��o',
+						preheader: `Convite para ${data.organization.name} na T�xiM�dia.`,
+						intro: `${data.inviter.user.name || data.inviter.user.email} convidou-o para a organiza��o ${data.organization.name}.`,
+						contentHtml: '<p style="margin:0;">Clique no bot�o abaixo para ver e aceitar o convite na plataforma.</p>',
+						ctaLabel: 'Ver convite',
+						ctaUrl: inviteUrl,
+						footerNote: 'Se n�o esperava este convite, pode ignorar este email.',
+					});
+					if (notifications) {
+						const jobId = createHash('sha256').update(`invite:${data.id}:${data.email}`).digest('hex').slice(0, 24);
+						await notifications.enqueueEmail({ to: data.email, subject, text, html }, `org-invite-${jobId}`);
+						return;
+					}
+					console.warn(`[org-invite] Notifica��es n�o ligadas; convite para ${data.email}: ${inviteUrl}`);
+				},
 				schema: {
 					organization: {
 						additionalFields: {
