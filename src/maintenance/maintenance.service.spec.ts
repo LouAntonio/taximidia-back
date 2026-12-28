@@ -29,7 +29,7 @@ describe('MaintenanceService', () => {
 				};
 				return values[key];
 			}),
-		} as unknown as ConfigService;
+		} as unknown as ConfigService<any, true>;
 
 		const service = new MaintenanceService(prisma, config);
 		const now = new Date('2026-04-29T00:00:00Z');

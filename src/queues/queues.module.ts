@@ -60,6 +60,9 @@ export class QueuesModule implements OnModuleInit {
 			'/admin/queues',
 			bullstudio({
 				queues,
+				basePath: '/admin/queues',
+				documentIdentity: { title: 'TáxiMídia Filas' },
+				dashboardIdentity: { title: 'TáxiMídia Filas' },
 				protection: { type: 'disabled' },
 			}),
 		);
