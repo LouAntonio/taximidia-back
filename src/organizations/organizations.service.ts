@@ -21,6 +21,7 @@ import {
 import type { Prisma } from '../generated/prisma/client.js';
 import { generateUuidV7 } from '../common/ids.js';
 import { R2StorageService } from '../media/r2.storage.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
 	AdminUpdateOrganizationInput,
@@ -47,6 +48,7 @@ export class OrganizationsService {
 		private readonly auth: AuthService<Auth>,
 		private readonly audit: AuditService,
 		private readonly r2: R2StorageService,
+		private readonly notifications: NotificationsService,
 	) {}
 
 	private async callAuth<T>(fn: () => Promise<T>): Promise<T> {
@@ -502,6 +504,20 @@ export class OrganizationsService {
 			email: input.email,
 			role: input.role,
 		});
+		const invitedUser = await this.prisma.user.findUnique({
+			where: { email: input.email },
+			select: { id: true },
+		});
+		if (invitedUser) {
+			const invitationId = (result as { id?: string } | null)?.id;
+			await this.notifications.createForUser(invitedUser.id, {
+				type: 'SYSTEM',
+				title: 'Convite para organiza��o',
+				body: `Foi convidado para aderir � organiza��o ${org.name}.`,
+				link: invitationId ? `/app/convites?convite=${invitationId}` : '/app/convites',
+				organizationId: orgId,
+			});
+		}
 		return result;
 	}
 
