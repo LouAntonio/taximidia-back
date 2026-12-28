@@ -86,6 +86,7 @@ export class AdminUsersController {
 	}
 
 	@Patch(':id')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	update(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -107,6 +108,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/change-email')
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	@HttpCode(HttpStatus.OK)
 	changeEmail(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -126,6 +128,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/set-role')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	setRole(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -150,6 +153,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/ban')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	ban(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -173,6 +177,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/unban')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	unban(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -192,6 +197,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/set-password')
+	@Throttle({ default: { ttl: 600_000, limit: 5 } })
 	@HttpCode(HttpStatus.OK)
 	setPassword(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -224,6 +230,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/sessions/revoke')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	revokeSession(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -243,6 +250,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/sessions/revoke-all')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	revokeAllSessions(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -257,6 +265,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/soft-delete')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	softDelete(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
@@ -271,6 +280,7 @@ export class AdminUsersController {
 	}
 
 	@Post(':id/restore')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	@HttpCode(HttpStatus.OK)
 	restore(
 		@Param({ schema: uuidParamSchema }) params: { id: string },

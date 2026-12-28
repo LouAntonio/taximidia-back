@@ -10,6 +10,7 @@ import {
 	Post,
 } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
 	createUploadSchema,
 	deleteManyCreativesSchema,
@@ -25,6 +26,7 @@ export class MediaController {
 	constructor(private readonly media: MediaService) {}
 
 	@Post('uploads')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.CREATED)
 	createUpload(
 		@Body({ schema: createUploadSchema }) body: CreateUploadInput,
@@ -44,6 +46,7 @@ export class MediaController {
 	}
 
 	@Post('uploads/:id/complete')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	completeUpload(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
@@ -62,6 +65,7 @@ export class MediaController {
 	}
 
 	@Post('creatives/:id/retry')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	retryProcessing(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
@@ -80,6 +84,7 @@ export class MediaController {
 	}
 
 	@Post('creatives/delete-many')
+	@Throttle({ default: { ttl: 60_000, limit: 10 } })
 	deleteMany(
 		@Body({ schema: deleteManyCreativesSchema }) body: { ids: string[] },
 		@Session() session: UserSession,
@@ -99,6 +104,7 @@ export class MediaController {
 
 	/** Limpeza manual imediata (também corre de hora a hora via scheduler). */
 	@Post('cleanup')
+	@Throttle({ default: { ttl: 600_000, limit: 3 } })
 	@Roles(['ADMIN'])
 	@HttpCode(HttpStatus.OK)
 	runCleanup(@Session() session: UserSession) {
@@ -141,6 +147,7 @@ export class MediaController {
 	}
 
 	@Delete('creatives/:id')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
 	@HttpCode(HttpStatus.OK)
 	async softDelete(
 		@Param({ schema: uuidParamSchema }) params: { id: string },

@@ -32,7 +32,20 @@ const EXTENSION_BY_MIME: Record<string, string> = {
 	'video/quicktime': 'mov',
 };
 
-const STAFF_ROLES = new Set(['ADMIN', 'MODERATOR', 'FLEET_MANAGER', 'FINANCE']);
+/**
+ * Leitura global de criativos: apenas papéis com permissão `creative: read`
+ * em `global.roles.ts` (ADMIN e MODERATOR).
+ */
+const CREATIVE_READ_ROLES = new Set(['ADMIN', 'MODERATOR']);
+/**
+ * Escrita cross-organização sobre criativos de terceiros: apenas ADMIN.
+ * FLEET_MANAGER e FINANCE não têm permissões `creative` no nível global
+ * (ver `src/auth/access-control/global.roles.ts`) e ficam bloqueados nas
+ * mutações de media; os restantes papéis só escrevem na própria
+ * organização ADVERTISER com papel de membro de escrita.
+ */
+const CREATIVE_WRITE_ROLES = new Set(['ADMIN']);
+const MEDIA_BLOCKED_ROLES = new Set(['FLEET_MANAGER', 'FINANCE']);
 const WRITE_ROLES = new Set(['owner', 'admin', 'campaign_manager']);
 
 export interface MediaJobData {
@@ -86,7 +99,7 @@ export class MediaService {
 		role: string,
 		organizationId?: string | null,
 	): void {
-		if (STAFF_ROLES.has(role)) return;
+		if (CREATIVE_READ_ROLES.has(role)) return;
 		if (!organizationId || creative.organizationId !== organizationId) {
 			// 404 deliberado: UUIDv7 é temporal e não se confirma existência alheia.
 			throw new NotFoundException('Criativo não encontrado');
@@ -94,16 +107,23 @@ export class MediaService {
 	}
 
 	/**
-	 * Mutações de media: staff global passa sempre; os restantes só na
-	 * organização activa se esta for ADVERTISER e o membro tiver papel de
-	 * escrita (owner/admin/campaign_manager).
+	 * Mutações de media: apenas ADMIN escreve cross-organização;
+	 * FLEET_MANAGER/FINANCE estão bloqueados (sem permissões `creative`
+	 * globais); os restantes só na organização activa se esta for
+	 * ADVERTISER e o membro tiver papel de escrita
+	 * (owner/admin/campaign_manager).
 	 */
 	private async assertWriteAccess(
 		actorUserId: string,
 		role: string,
 		organizationId?: string | null,
 	): Promise<void> {
-		if (STAFF_ROLES.has(role)) return;
+		if (CREATIVE_WRITE_ROLES.has(role)) return;
+		if (MEDIA_BLOCKED_ROLES.has(role)) {
+			throw new ForbiddenException(
+				'Sem permissão para gerir criativos',
+			);
+		}
 		if (!organizationId) {
 			throw new ForbiddenException(
 				'Organização activa é obrigatória para gerir criativos',
@@ -424,7 +444,7 @@ export class MediaService {
 	}
 
 	async findAll(role: string, organizationId?: string | null) {
-		const orgIds = STAFF_ROLES.has(role)
+		const orgIds = CREATIVE_READ_ROLES.has(role)
 			? undefined
 			: organizationId
 				? [organizationId]

@@ -344,6 +344,48 @@ describe('MediaService', () => {
 		]);
 	});
 
+	it('bloqueia FLEET_MANAGER e FINANCE nas mutações de media', async () => {
+		for (const role of ['FLEET_MANAGER', 'FINANCE']) {
+			await expect(
+				service.createUpload(uploadInput, 'u1', ORG_ID, role),
+			).rejects.toBeInstanceOf(ForbiddenException);
+			await expect(
+				service.softDelete(CREATIVE_ID, 'u1', role, ORG_ID),
+			).rejects.toBeInstanceOf(ForbiddenException);
+			await expect(
+				service.removeMany([CREATIVE_ID], 'u1', role, ORG_ID),
+			).rejects.toBeInstanceOf(ForbiddenException);
+		}
+		expect(prisma.creative.create).not.toHaveBeenCalled();
+	});
+
+	it('MODERATOR lê globalmente mas não escreve cross-organização', async () => {
+		prisma.creative.findMany.mockResolvedValue([creativeRow()]);
+		const all = await service.findAll('MODERATOR');
+		expect(all).toHaveLength(1);
+		expect(prisma.creative.findMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: { deletedAt: null },
+			}),
+		);
+		// Sem organização activa, MODERATOR não completa uploads alheios.
+		await expect(
+			service.completeUpload(CREATIVE_ID, 'mod1', 'MODERATOR'),
+		).rejects.toBeInstanceOf(ForbiddenException);
+		// FLEET_MANAGER só vê a organização activa (nunca listagem global).
+		prisma.creative.findMany.mockClear();
+		prisma.creative.findMany.mockResolvedValue([]);
+		await service.findAll('FLEET_MANAGER', ORG_ID);
+		expect(prisma.creative.findMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: {
+					deletedAt: null,
+					organizationId: { in: [ORG_ID] },
+				},
+			}),
+		);
+	});
+
 	it('runCleanup sem R2 não toca na base de dados', async () => {
 		r2.isConfigured = false;
 		const summary = await service.runCleanup();
