@@ -14,6 +14,7 @@ import { HealthModule } from './health/health.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { createLoggerParams } from './logging/logger.config.js';
 import { MediaModule } from './media/media.module.js';
+import { MaintenanceModule } from './maintenance/maintenance.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
@@ -69,6 +70,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		ZonesModule,
 		FleetModule,
 		MediaModule,
+		MaintenanceModule,
 		BetterAuthModule,
 		UsersModule,
 		OrganizationsModule,

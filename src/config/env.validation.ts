@@ -49,6 +49,18 @@ export const envSchema = z.object({
 		.default(30),
 	MEDIA_ORPHAN_GRACE_HOURS: z.coerce.number().int().positive().default(24),
 	MEDIA_CLEANUP_CRON: z.string().default('0 * * * *'),
+	// Limpeza (sessões/verificações/convites/notificações). Cron Luanda; vazio desliga.
+	MAINTENANCE_CLEANUP_CRON: z.string().default('0 0 * * *'),
+	NOTIFICATION_READ_RETENTION_DAYS: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.default(90),
+	NOTIFICATION_UNREAD_RETENTION_DAYS: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.default(180),
 	OBSERVE_APP_KEY: z.string().optional(),
 	OBSERVE_APP_SECRET: z.string().optional(),
 });
