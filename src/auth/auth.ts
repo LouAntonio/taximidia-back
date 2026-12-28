@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import type { AuditService } from '../audit/audit.service.js';
 import { generateUuidV7 } from '../common/ids.js';
 import type { NotificationsService } from '../notifications/notifications.service.js';
+import { renderBrandedEmail } from '../notifications/email-template.js';
 
 export function createAuth(
 	prisma: PrismaClient,
@@ -33,6 +34,9 @@ export function createAuth(
 	const googleClientSecret = config.get('GOOGLE_CLIENT_SECRET', {
 		infer: true,
 	});
+	const siteUrl =
+		config.get('PUBLIC_SITE_URL', { infer: true }) ??
+		config.get('BETTER_AUTH_URL', { infer: true });
 
 	// E-mails de auth via fila Resend (mesmo padrão do magic link); sem
 	// notificações (CLI) ficam apenas registados no log.
@@ -77,9 +81,21 @@ export function createAuth(
 			sendVerificationEmail: async ({ user, url }) => {
 				await sendAuthEmail(
 					user.email,
-					'TaxiMidia — confirma a tua conta',
-					`Confirma o teu email: ${url}`,
-					`<p>Confirma o teu email para activar a conta TaxiMidia:</p><p><a href="${url}">Confirmar email</a></p>`,
+					'Confirme a sua conta TáxiMídia',
+					`Confirme o seu email para activar a conta TáxiMídia: ${url}`,
+					renderBrandedEmail({
+						siteUrl,
+						title: 'Confirme a sua conta',
+						preheader:
+							'Confirme o seu email para activar a conta TáxiMídia.',
+						intro: 'Recebemos um pedido para activar a sua conta TáxiMídia.',
+						contentHtml:
+							'<p style="margin:0;">Clique no botão abaixo para confirmar o seu email e concluir o acesso.</p>',
+						ctaLabel: 'Confirmar email',
+						ctaUrl: url,
+						footerNote:
+							'Se não criou esta conta, pode ignorar este email.',
+					}),
 					`verify:${url}`,
 				);
 			},
@@ -94,9 +110,21 @@ export function createAuth(
 			sendResetPassword: async ({ user, url }) => {
 				await sendAuthEmail(
 					user.email,
-					'TaxiMidia — redefine a tua senha',
-					`Redefine a tua senha: ${url}`,
-					`<p>Redefine a tua senha TaxiMidia:</p><p><a href="${url}">Redefinir senha</a></p>`,
+					'Redefina a sua senha TáxiMídia',
+					`Redefina a sua senha TáxiMídia: ${url}`,
+					renderBrandedEmail({
+						siteUrl,
+						title: 'Redefinir senha',
+						preheader:
+							'Pedido para redefinir a sua senha TáxiMídia.',
+						intro: 'Recebemos um pedido para redefinir a senha da sua conta.',
+						contentHtml:
+							'<p style="margin:0;">Clique no botão abaixo para escolher uma nova senha. Se não fez este pedido, pode ignorar este email.</p>',
+						ctaLabel: 'Redefinir senha',
+						ctaUrl: url,
+						footerNote:
+							'Por segurança, este link expira após algum tempo.',
+					}),
 					`reset:${url}`,
 				);
 			},
@@ -111,9 +139,16 @@ export function createAuth(
 					.catch(() => undefined);
 				await sendAuthEmail(
 					user.email,
-					'TaxiMidia — senha alterada',
-					'A tua senha TaxiMidia foi alterada através de um reset.',
-					'<p>A tua senha TaxiMidia foi alterada.</p><p>Se não foste tu, contacta o suporte de imediato.</p>',
+					'A sua senha TáxiMídia foi alterada',
+					'A sua senha TáxiMídia foi alterada através de um pedido de redefinição.',
+					renderBrandedEmail({
+						siteUrl,
+						title: 'Senha alterada',
+						preheader: 'A sua senha TáxiMídia foi alterada.',
+						contentHtml:
+							'<p style="margin:0 0 12px;">A senha da sua conta TáxiMídia foi alterada com sucesso.</p><p style="margin:0;">Se não foi você, contacte o suporte de imediato.</p>',
+						footerNote: 'Este é um aviso automático de segurança.',
+					}),
 					`reset-done:${user.id}:${Date.now()}`,
 				);
 			},
@@ -267,9 +302,20 @@ export function createAuth(
 			}),
 			magicLink({
 				sendMagicLink: async ({ email, url }) => {
-					const subject = 'TaxiMidia — início de sessão';
-					const text = `Clique para iniciar sessão: ${url}`;
-					const html = `<p>Clique para iniciar sessão na plataforma TaxiMidia:</p><p><a href="${url}">Entrar</a></p>`;
+					const subject = 'O seu link de acesso TáxiMídia';
+					const text = `Use este link para entrar na TáxiMídia: ${url}`;
+					const html = renderBrandedEmail({
+						siteUrl,
+						title: 'Entrar na TáxiMídia',
+						preheader: 'Use este link seguro para iniciar sessão.',
+						intro: 'Recebemos um pedido de acesso à sua conta.',
+						contentHtml:
+							'<p style="margin:0;">Clique no botão abaixo para entrar na plataforma. Este link é pessoal e de uso único.</p>',
+						ctaLabel: 'Entrar na plataforma',
+						ctaUrl: url,
+						footerNote:
+							'Se não pediu este link, pode ignorar este email.',
+					});
 					if (notifications) {
 						const jobId = createHash('sha256')
 							.update(`${email}:${url}`)

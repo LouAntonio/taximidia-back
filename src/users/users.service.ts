@@ -28,6 +28,7 @@ import {
 import type { Prisma } from '../generated/prisma/client.js';
 import { R2StorageService } from '../media/r2.storage.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { renderBrandedEmail } from '../notifications/email-template.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseUserAgent } from './user-agent.js';
 import {
@@ -147,13 +148,23 @@ export class UsersService {
 			.update(seed)
 			.digest('hex')
 			.slice(0, 24);
+		const siteUrl =
+			this.config.get('PUBLIC_SITE_URL', { infer: true }) ??
+			this.config.get('BETTER_AUTH_URL', { infer: true });
+		const html = renderBrandedEmail({
+			siteUrl,
+			title: subject,
+			preheader: text,
+			contentHtml: `<p style="margin:0;">${text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)}</p>`,
+			footerNote: 'Este é um aviso automático de segurança da sua conta.',
+		});
 		await this.notifications
 			.enqueueEmail(
 				{
 					to,
 					subject,
 					text,
-					html: `<p>${text}</p>`,
+					html,
 				},
 				`user-security-${jobId}`,
 			)
