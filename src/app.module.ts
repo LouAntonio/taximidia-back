@@ -39,8 +39,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 				return {
 					appKey,
 					appSecret:
-						config.get('OBSERVE_APP_SECRET', { infer: true }) ??
-						'',
+						config.get('OBSERVE_APP_SECRET', { infer: true }) ?? '',
 					serviceId: 'taximidia',
 					enabled: Boolean(appKey),
 					http: { ignore: ['/health', '/ready'] },

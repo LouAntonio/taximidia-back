@@ -42,9 +42,7 @@ export class MediaTranscodeProcessor extends WorkerHost {
 		// logs e AuditService.record() dentro do worker o registem.
 		const requestId = job.data.requestId ?? job.data.correlationId;
 		if (requestId) {
-			await requestIdStorage.run(requestId, () =>
-				this.processJob(job),
-			);
+			await requestIdStorage.run(requestId, () => this.processJob(job));
 			return;
 		}
 		await this.processJob(job);

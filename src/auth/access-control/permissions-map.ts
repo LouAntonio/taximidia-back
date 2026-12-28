@@ -7,10 +7,7 @@ import { organizationRoles } from './organization.roles.js';
  * Derivados directamente das declarações de `globalRoles` /
  * `organizationRoles` — nunca manter cópias manuais nos services.
  */
-export type PermissionsMap = Record<
-	string,
-	Record<string, readonly string[]>
->;
+export type PermissionsMap = Record<string, Record<string, readonly string[]>>;
 
 function toPermissionsMap(
 	roles: Record<string, { statements: Record<string, readonly string[]> }>,

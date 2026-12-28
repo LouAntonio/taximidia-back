@@ -69,8 +69,7 @@ export class MediaCleanupProcessor extends WorkerHost implements OnModuleInit {
 		// Jobs manuais (POST /media/cleanup) trazem requestId/correlationId;
 		// o scheduler horário não tem request associado.
 		const data = job.data as
-			| { requestId?: string; correlationId?: string }
-			| undefined;
+			{ requestId?: string; correlationId?: string } | undefined;
 		const requestId = data?.requestId ?? data?.correlationId;
 		if (requestId) {
 			await requestIdStorage.run(requestId, run);

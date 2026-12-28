@@ -737,13 +737,19 @@ export class OrganizationsService {
 			} catch {
 				restored = false;
 			}
-			await this.record('org.invitationResendFailed', actorUserId, orgId, {
-				previousInvitationId: invitationId,
-				email: invitation.email,
-				role: invitation.role,
-				restored,
-				error: error instanceof Error ? error.message : String(error),
-			});
+			await this.record(
+				'org.invitationResendFailed',
+				actorUserId,
+				orgId,
+				{
+					previousInvitationId: invitationId,
+					email: invitation.email,
+					role: invitation.role,
+					restored,
+					error:
+						error instanceof Error ? error.message : String(error),
+				},
+			);
 			throw error;
 		}
 		await this.record('org.invitationResent', actorUserId, orgId, {
@@ -763,7 +769,7 @@ export class OrganizationsService {
 			organizationId: orgId,
 			organizationType: type,
 			role,
-			permissions: orgPermissionsMap[role] ?? {},
+			permissions: organizationPermissionsMap[role] ?? {},
 			capabilities: {
 				canManageOrganization: ['owner', 'admin'].includes(role),
 				canManageMembers: ['owner', 'admin'].includes(role),

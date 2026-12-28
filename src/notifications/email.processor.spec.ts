@@ -15,9 +15,7 @@ describe('EmailProcessor', () => {
 				return 'email-id-1';
 			}),
 		};
-		processor = new EmailProcessor(
-			resend as unknown as ResendService,
-		);
+		processor = new EmailProcessor(resend as unknown as ResendService);
 	});
 
 	it('processa send-email e restaura o requestId do job', async () => {

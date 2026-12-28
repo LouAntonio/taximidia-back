@@ -122,9 +122,7 @@ export class MediaService {
 	): Promise<void> {
 		if (CREATIVE_WRITE_ROLES.has(role)) return;
 		if (MEDIA_BLOCKED_ROLES.has(role)) {
-			throw new ForbiddenException(
-				'Sem permissão para gerir criativos',
-			);
+			throw new ForbiddenException('Sem permissão para gerir criativos');
 		}
 		if (!organizationId) {
 			throw new ForbiddenException(

@@ -34,9 +34,7 @@ export class NotificationsService {
 		// Propaga o X-Request-Id do request corrente para o worker, sem
 		// sobrescrever um requestId já definido pelo chamador.
 		const requestId = data.requestId ?? getRequestId() ?? undefined;
-		const payload: EmailJobData = requestId
-			? { ...data, requestId }
-			: data;
+		const payload: EmailJobData = requestId ? { ...data, requestId } : data;
 		await this.queue.add('send-email', payload, {
 			...defaultJobOptions,
 			...(jobId ? { jobId } : {}),
