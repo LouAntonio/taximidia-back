@@ -14,7 +14,7 @@ export const globalRoles = {
 		invoice: ['read', 'create', 'update'],
 		paymentProof: ['read', 'review', 'reject'],
 		payout: ['read', 'create', 'approve', 'pay'],
-		bullBoard: ['read', 'manage'],
+		queueDashboard: ['read', 'manage'],
 		settings: ['read', 'update'],
 		auditLog: ['read'],
 	}),

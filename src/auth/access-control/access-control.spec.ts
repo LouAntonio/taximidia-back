@@ -9,7 +9,7 @@ describe('Global access control (User.role)', () => {
 		expect(
 			globalRoles.ADMIN.authorize({
 				staff: ['manage'],
-				bullBoard: ['manage'],
+				queueDashboard: ['manage'],
 				creative: ['review'],
 				vehicle: ['delete'],
 				paymentProof: ['reject'],

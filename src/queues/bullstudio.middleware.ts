@@ -1,8 +1,8 @@
-import type { AuthService } from '@thallesp/nestjs-better-auth';
+﻿import type { AuthService } from '@thallesp/nestjs-better-auth';
 import type { NextFunction, Request, Response } from 'express';
 
-/** Protege o Bull Board com a RBAC global do Better Auth (apenas ADMIN). */
-export function bullBoardAuthMiddleware(authService: AuthService) {
+/** Protege o Bull Studio com a RBAC global do Better Auth (apenas ADMIN). */
+export function bullStudioAuthMiddleware(authService: AuthService) {
 	return async function (
 		req: Request,
 		res: Response,
