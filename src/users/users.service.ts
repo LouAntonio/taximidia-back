@@ -800,6 +800,9 @@ export class UsersService {
 		},
 		currentSessionId?: string,
 	) {
+		const current = currentSessionId
+			? session.id === currentSessionId
+			: false;
 		return {
 			id: session.id,
 			createdAt: session.createdAt,
@@ -809,7 +812,8 @@ export class UsersService {
 			userAgent: session.userAgent,
 			device: parseUserAgent(session.userAgent),
 			activeOrganizationId: session.activeOrganizationId,
-			current: currentSessionId ? session.id === currentSessionId : false,
+			current,
+			isCurrent: current,
 		};
 	}
 
@@ -1162,7 +1166,7 @@ export class UsersService {
 				body: {
 					email: input.email,
 					name: input.name,
-					password: input.password,
+					...(input.password ? { password: input.password } : {}),
 					role: input.role,
 				},
 				headers,
@@ -1174,6 +1178,7 @@ export class UsersService {
 		}
 		await this.record('user.createdByAdmin', actorUserId, createdId, {
 			role: input.role,
+			passwordDefined: Boolean(input.password),
 		});
 		return this.getUserAdmin(createdId);
 	}

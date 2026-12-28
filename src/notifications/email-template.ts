@@ -32,7 +32,7 @@ export interface EmailTemplateOptions {
 }
 
 export function renderBrandedEmail(options: EmailTemplateOptions): string {
-	const siteUrl = options.siteUrl.replace(/\/$/, '');
+	const siteUrl = (options.siteUrl ?? '').replace(/\/$/, '');
 	const logoUrl = `${siteUrl}/images/logo.png`;
 	const preheader = options.preheader
 		? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(options.preheader)}</div>`

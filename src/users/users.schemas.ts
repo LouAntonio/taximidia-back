@@ -138,7 +138,9 @@ export const listAdminUsersQuerySchema = z.object({
 export const createAdminUserSchema = z.object({
 	email: emailSchema,
 	name: z.string().trim().min(1).max(120),
-	password: passwordSchema,
+	// Opcional: contas criadas pelo admin entram por magic link/Google e
+	// definem a própria senha depois do primeiro acesso.
+	password: passwordSchema.optional(),
 	role: globalRoleSchema.default('USER'),
 });
 
