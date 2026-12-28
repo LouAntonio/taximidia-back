@@ -66,11 +66,20 @@ describe('FleetService', () => {
 				create: jest.fn().mockResolvedValue({ id: SCREEN_ID }),
 			},
 			zone: { count: jest.fn().mockResolvedValue(0) },
-			organization: {
-				findUnique: jest.fn().mockResolvedValue({ id: 'org-1' }),
-			},
 			vehicleZone: { deleteMany: jest.fn(), createMany: jest.fn() },
 			gpsPosition: { create: jest.fn() },
+			organization: {
+				findUnique: jest.fn().mockResolvedValue({
+					type: 'FLEET_PARTNER',
+					deletedAt: null,
+					suspendedAt: null,
+				}),
+				findFirst: jest.fn(),
+				findMany: jest.fn(),
+			},
+			member: {
+				findFirst: jest.fn().mockResolvedValue({ id: 'm1' }),
+			},
 			$transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
 				fn({
 					vehicleZone: {

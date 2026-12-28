@@ -307,9 +307,11 @@ export class UsersService {
 			]);
 
 		const resolvedActiveOrganizationId =
-			activeOrganizationId && memberships.some((m) => m.organizationId === activeOrganizationId)
-				? activeOrganizationId
-				: (memberships[0]?.organizationId ?? null);
+			activeOrganizationId == null
+				? (memberships[0]?.organizationId ?? null)
+				: memberships.some((m) => m.organizationId === activeOrganizationId)
+					? activeOrganizationId
+					: null;
 
 		const organizations = memberships.map((member) => ({
 			organization: member.organization,
@@ -319,7 +321,8 @@ export class UsersService {
 		}));
 
 		const activeOrganization =
-			organizations.find((item) => item.isActive) ?? organizations[0] ?? null;
+			organizations.find((item) => item.isActive) ??
+			(activeOrganizationId == null ? (organizations[0] ?? null) : null);
 
 		return {
 			...this.presentUser(user),
@@ -468,9 +471,11 @@ export class UsersService {
 			orderBy: { createdAt: 'asc' },
 		});
 		const resolvedActiveOrganizationId =
-			activeOrganizationId && memberships.some((m) => m.organizationId === activeOrganizationId)
-				? activeOrganizationId
-				: (memberships[0]?.organizationId ?? null);
+			activeOrganizationId == null
+				? (memberships[0]?.organizationId ?? null)
+				: memberships.some((m) => m.organizationId === activeOrganizationId)
+					? activeOrganizationId
+					: null;
 		return memberships.map((m) => ({
 			organization: m.organization,
 			role: m.role,
