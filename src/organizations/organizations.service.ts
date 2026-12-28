@@ -512,8 +512,8 @@ export class OrganizationsService {
 			const invitationId = (result as { id?: string } | null)?.id;
 			await this.notifications.createForUser(invitedUser.id, {
 				type: 'SYSTEM',
-				title: 'Convite para organiza��o',
-				body: `Foi convidado para aderir � organiza��o ${org.name}.`,
+				title: 'Convite para organização',
+				body: `Foi convidado para aderir à organização ${org.name}.`,
 				link: invitationId ? `/app/convites?convite=${invitationId}` : '/app/convites',
 				organizationId: orgId,
 			});
