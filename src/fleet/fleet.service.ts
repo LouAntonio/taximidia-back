@@ -325,6 +325,32 @@ export class FleetService {
 		});
 	}
 
+	async findOneSimCard(id: string, session: UserSession) {
+		const orgIds = await this.orgScope(session);
+		const simCard = await this.prisma.simCard.findFirst({
+			where: {
+				id,
+				deletedAt: null,
+				...(orgIds ? { organizationId: { in: orgIds } } : {}),
+			},
+			include: {
+				organization: {
+					select: { id: true, name: true, slug: true, type: true },
+				},
+				vehicle: {
+					select: {
+						id: true,
+						licensePlate: true,
+						status: true,
+						organizationId: true,
+					},
+				},
+			},
+		});
+		if (!simCard) throw new NotFoundException('SIM não encontrado');
+		return simCard;
+	}
+
 	async createSimCard(
 		input: CreateSimCardInput,
 		actorUserId: string,
@@ -425,6 +451,39 @@ export class FleetService {
 			},
 			orderBy: { deviceCode: 'asc' },
 		});
+	}
+
+	async findOneScreen(id: string, session: UserSession) {
+		const orgIds = await this.orgScope(session);
+		const screen = await this.prisma.screen.findFirst({
+			where: {
+				id,
+				deletedAt: null,
+				...(orgIds
+					? { vehicle: { organizationId: { in: orgIds } } }
+					: {}),
+			},
+			include: {
+				vehicle: {
+					select: {
+						id: true,
+						licensePlate: true,
+						status: true,
+						organizationId: true,
+						simCard: {
+							select: {
+								id: true,
+								iccid: true,
+								phoneNumber: true,
+								status: true,
+							},
+						},
+					},
+				},
+			},
+		});
+		if (!screen) throw new NotFoundException('Ecrã não encontrado');
+		return screen;
 	}
 
 	async createScreen(input: CreateScreenInput, actorUserId: string) {

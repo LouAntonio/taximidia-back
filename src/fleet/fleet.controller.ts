@@ -132,6 +132,19 @@ export class FleetController {
 		);
 	}
 
+	@Get('sim-cards/:id')
+	findOneSimCard(
+		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.findOneSimCard(params.id, session),
+			'Sim card encontrado',
+		);
+	}
+
 	@Post('sim-cards')
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.CREATED)
@@ -185,6 +198,19 @@ export class FleetController {
 			true,
 			this.fleet.findAllScreens(session),
 			'Telas encontradas',
+		);
+	}
+
+	@Get('screens/:id')
+	findOneScreen(
+		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.findOneScreen(params.id, session),
+			'Tela encontrada',
 		);
 	}
 
