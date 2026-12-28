@@ -836,6 +836,28 @@ export class MediaService {
 				for (const row of orgLogoRows) {
 					if (row.logoKey) referencedKeys.add(row.logoKey);
 				}
+				// Contrato de chaves: só objectos referenciados por campos
+				// `*storageKey`/`*Key` são protegidos aqui — inclui provas de
+				// campanha/pagamento já modeladas. `Invoice.pdfUrl` é um URL
+				// público, não uma chave de bucket: se PDFs passarem para o
+				// bucket ready, é preciso um campo `pdfKey` antes de o
+				// cleanup os poder distinguir de órfãos.
+				const screenshotRows =
+					await this.prisma.proofScreenshot.findMany({
+						where: { storageKey: { in: keys } },
+						select: { storageKey: true },
+					});
+				for (const row of screenshotRows) {
+					referencedKeys.add(row.storageKey);
+				}
+				const paymentProofRows =
+					await this.prisma.paymentProof.findMany({
+						where: { storageKey: { in: keys } },
+						select: { storageKey: true },
+					});
+				for (const row of paymentProofRows) {
+					referencedKeys.add(row.storageKey);
+				}
 				for (const row of referenced) {
 					referencedKeys.add(row.storageKey);
 					if (row.rawStorageKey)

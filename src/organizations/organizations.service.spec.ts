@@ -204,6 +204,49 @@ describe('OrganizationsService', () => {
 		expect(payout.payoutBankName).toBe('Banco Teste');
 	});
 
+	it('resendInvitation repõe o convite original se a criação falhar após cancelar', async () => {
+		prisma.organization.findFirst.mockResolvedValue({
+			id: 'org1',
+			type: 'ADVERTISER',
+			deletedAt: null,
+			suspendedAt: null,
+			_count: { members: 1, invitations: 0 },
+		});
+		prisma.member.findFirst.mockResolvedValue({
+			id: 'm1',
+			role: 'owner',
+			organizationId: 'org1',
+			userId: 'u1',
+		});
+		prisma.invitation.findFirst.mockResolvedValue({
+			id: 'inv-1',
+			organizationId: 'org1',
+			email: 'convite@test.com',
+			role: 'campaign_manager',
+			status: 'pending',
+		});
+		auth.api.cancelInvitation.mockResolvedValue({ status: true });
+		auth.api.createInvitation
+			.mockRejectedValueOnce(new Error('falha na criação'))
+			.mockResolvedValueOnce({ id: 'inv-restaurado' });
+
+		await expect(
+			service.resendInvitation('org1', 'u1', 'inv-1', new Headers()),
+		).rejects.toThrow('falha na criação');
+
+		expect(auth.api.createInvitation).toHaveBeenCalledTimes(2);
+		expect(audit.record).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: 'org.invitationResendFailed',
+				actorUserId: 'u1',
+				metadata: expect.objectContaining({
+					previousInvitationId: 'inv-1',
+					restored: true,
+				}),
+			}),
+		);
+	});
+
 	it('rejects restore when original slug is taken', async () => {
 		prisma.organization.findFirst.mockResolvedValue({
 			id: 'org1',

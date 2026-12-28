@@ -14,7 +14,10 @@ import { verifyPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { AuditService } from '../audit/audit.service.js';
 import type { Auth } from '../auth/auth.js';
-import { isMemberRoleAllowedForOrganizationType } from '../auth/access-control/index.js';
+import {
+	isMemberRoleAllowedForOrganizationType,
+	organizationPermissionsMap,
+} from '../auth/access-control/index.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { generateUuidV7 } from '../common/ids.js';
 import { R2StorageService } from '../media/r2.storage.js';
@@ -697,20 +700,52 @@ export class OrganizationsService {
 			throw new BadRequestException(
 				'Só convites pendentes podem ser reenviados',
 			);
-		// Better Auth não tem resend nativo simples; recriamos convite (cancel+invite) mantendo role/email.
+		// Better Auth não tem resend nativo simples; recriamos convite
+		// (cancel+invite) mantendo role/email. Se a criação do novo convite
+		// falhar depois do cancel, tentamos repor o convite original para
+		// não perder o convite silenciosamente (o novo pode ter outro
+		// expiry/id, mas email/role/org ficam equivalentes).
 		await this.callAuth(() =>
 			this.auth.api.cancelInvitation({ body: { invitationId }, headers }),
 		);
-		const result = await this.callAuth(() =>
-			this.auth.api.createInvitation({
-				body: {
-					email: invitation.email,
-					role: (invitation.role ?? 'viewer') as any,
-					organizationId: orgId,
-				},
-				headers,
-			}),
-		);
+		let result: unknown;
+		try {
+			result = await this.callAuth(() =>
+				this.auth.api.createInvitation({
+					body: {
+						email: invitation.email,
+						role: (invitation.role ?? 'viewer') as any,
+						organizationId: orgId,
+					},
+					headers,
+				}),
+			);
+		} catch (error) {
+			let restored = false;
+			try {
+				await this.callAuth(() =>
+					this.auth.api.createInvitation({
+						body: {
+							email: invitation.email,
+							role: (invitation.role ?? 'viewer') as any,
+							organizationId: orgId,
+						},
+						headers,
+					}),
+				);
+				restored = true;
+			} catch {
+				restored = false;
+			}
+			await this.record('org.invitationResendFailed', actorUserId, orgId, {
+				previousInvitationId: invitationId,
+				email: invitation.email,
+				role: invitation.role,
+				restored,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			throw error;
+		}
 		await this.record('org.invitationResent', actorUserId, orgId, {
 			previousInvitationId: invitationId,
 			email: invitation.email,
@@ -722,50 +757,6 @@ export class OrganizationsService {
 	async getMyOrganizationPermissions(orgId: string, userId: string) {
 		const org = await this.requireOrg(orgId);
 		const member = await this.requireMembership(orgId, userId);
-		const orgPermissionsMap: Record<
-			string,
-			Record<string, readonly string[]>
-		> = {
-			owner: {
-				organization: ['read', 'update', 'delete'],
-				member: ['read', 'create', 'update', 'delete'],
-				campaign: ['read', 'create', 'update', 'delete'],
-				creative: ['read', 'create', 'update', 'delete'],
-				invoice: ['read', 'pay'],
-				payment: ['read', 'create'],
-				fleet: ['read', 'update'],
-				report: ['read'],
-			},
-			admin: {
-				organization: ['read', 'update'],
-				member: ['read', 'create', 'update', 'delete'],
-				campaign: ['read', 'create', 'update', 'delete'],
-				creative: ['read', 'create', 'update', 'delete'],
-				invoice: ['read', 'pay'],
-				payment: ['read', 'create'],
-				fleet: ['read', 'update'],
-				report: ['read'],
-			},
-			campaign_manager: {
-				campaign: ['read', 'create', 'update'],
-				creative: ['read', 'create', 'update'],
-				report: ['read'],
-			},
-			billing_manager: {
-				invoice: ['read', 'pay'],
-				payment: ['read', 'create'],
-				report: ['read'],
-			},
-			fleet_supervisor: { fleet: ['read'], report: ['read'] },
-			viewer: {
-				organization: ['read'],
-				campaign: ['read'],
-				creative: ['read'],
-				invoice: ['read'],
-				fleet: ['read'],
-				report: ['read'],
-			},
-		};
 		const role = member.role;
 		const type = org.type;
 		return {
@@ -876,6 +867,7 @@ export class OrganizationsService {
 				5 * 1024 * 1024,
 			);
 			const processed = await sharp(inputPath, { failOn: 'error' })
+				.rotate()
 				.resize(512, 512, { fit: 'cover' })
 				.jpeg({ quality: 85, mozjpeg: true })
 				.toBuffer();

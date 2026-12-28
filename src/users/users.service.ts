@@ -20,7 +20,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { generateUuidV7 } from '../common/ids.js';
 import type { Env } from '../config/env.validation.js';
 import type { Auth } from '../auth/auth.js';
-import { staffGlobalRoles } from '../auth/access-control/index.js';
+import {
+	globalPermissionsMap,
+	organizationPermissionsMap,
+	staffGlobalRoles,
+} from '../auth/access-control/index.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { R2StorageService } from '../media/r2.storage.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -259,7 +263,7 @@ export class UsersService {
 		const [memberships, accounts, activeSessions, pendingInvites] =
 			await Promise.all([
 				this.prisma.member.findMany({
-					where: { userId },
+					where: { userId, organization: { deletedAt: null } },
 					include: {
 						organization: {
 							select: {
@@ -305,7 +309,9 @@ export class UsersService {
 			...this.presentUser(user),
 			organizations,
 			activeOrganization,
-			activeOrganizationId: activeOrganizationId ?? null,
+			// Se a organização activa foi soft-deleted, deixa de existir
+			// para o utilizador: reporta null em vez do id ecoado.
+			activeOrganizationId: activeOrganization?.organization.id ?? null,
 			accounts,
 			activeSessions,
 			pendingInvitations: pendingInvites,
@@ -329,7 +335,7 @@ export class UsersService {
 	) {
 		const user = await this.requireUser(userId);
 		const memberships = await this.prisma.member.findMany({
-			where: { userId },
+			where: { userId, organization: { deletedAt: null } },
 			include: {
 				organization: {
 					select: { id: true, name: true, slug: true, type: true },
@@ -339,94 +345,6 @@ export class UsersService {
 		});
 
 		const role = (user.role ?? 'USER') as string;
-		const globalPermissionsMap: Record<
-			string,
-			Record<string, readonly string[]>
-		> = {
-			ADMIN: {
-				user: ['read', 'create', 'update', 'delete', 'ban'],
-				staff: ['read', 'manage'],
-				creative: ['read', 'review', 'reject'],
-				campaign: ['read', 'review', 'reject'],
-				vehicle: ['read', 'create', 'update', 'delete'],
-				screen: ['read', 'create', 'update', 'delete'],
-				simCard: ['read', 'create', 'update', 'delete'],
-				zone: ['read', 'create', 'update', 'delete'],
-				invoice: ['read', 'create', 'update'],
-				paymentProof: ['read', 'review', 'reject'],
-				payout: ['read', 'create', 'approve', 'pay'],
-				bullBoard: ['read', 'manage'],
-				settings: ['read', 'update'],
-				auditLog: ['read'],
-			},
-			MODERATOR: {
-				creative: ['read', 'review', 'reject'],
-				campaign: ['read', 'review', 'reject'],
-				vehicle: ['read'],
-				screen: ['read'],
-				zone: ['read'],
-				auditLog: ['read'],
-			},
-			FLEET_MANAGER: {
-				vehicle: ['read', 'create', 'update', 'delete'],
-				screen: ['read', 'create', 'update', 'delete'],
-				simCard: ['read', 'create', 'update', 'delete'],
-				zone: ['read', 'create', 'update', 'delete'],
-				auditLog: ['read'],
-			},
-			FINANCE: {
-				invoice: ['read', 'create', 'update'],
-				paymentProof: ['read', 'review', 'reject'],
-				payout: ['read', 'create', 'approve', 'pay'],
-				auditLog: ['read'],
-			},
-			USER: {},
-		};
-		const orgPermissionsMap: Record<
-			string,
-			Record<string, readonly string[]>
-		> = {
-			owner: {
-				organization: ['read', 'update', 'delete'],
-				member: ['read', 'create', 'update', 'delete'],
-				campaign: ['read', 'create', 'update', 'delete'],
-				creative: ['read', 'create', 'update', 'delete'],
-				invoice: ['read', 'pay'],
-				payment: ['read', 'create'],
-				fleet: ['read', 'update'],
-				report: ['read'],
-			},
-			admin: {
-				organization: ['read', 'update'],
-				member: ['read', 'create', 'update', 'delete'],
-				campaign: ['read', 'create', 'update', 'delete'],
-				creative: ['read', 'create', 'update', 'delete'],
-				invoice: ['read', 'pay'],
-				payment: ['read', 'create'],
-				fleet: ['read', 'update'],
-				report: ['read'],
-			},
-			campaign_manager: {
-				campaign: ['read', 'create', 'update'],
-				creative: ['read', 'create', 'update'],
-				report: ['read'],
-			},
-			billing_manager: {
-				invoice: ['read', 'pay'],
-				payment: ['read', 'create'],
-				report: ['read'],
-			},
-			fleet_supervisor: { fleet: ['read'], report: ['read'] },
-			viewer: {
-				organization: ['read'],
-				campaign: ['read'],
-				creative: ['read'],
-				invoice: ['read'],
-				fleet: ['read'],
-				report: ['read'],
-			},
-		};
-
 		const activeMembership =
 			memberships.find(
 				(m) => m.organizationId === activeOrganizationId,
@@ -440,16 +358,16 @@ export class UsersService {
 				permissions: globalPermissionsMap[role] ?? {},
 			},
 			organization: {
-				activeOrganizationId: activeOrganizationId ?? null,
+				activeOrganizationId: activeMembership?.organizationId ?? null,
 				activeRole: activeOrgRole,
 				permissions: activeOrgRole
-					? (orgPermissionsMap[activeOrgRole] ?? null)
+					? (organizationPermissionsMap[activeOrgRole] ?? null)
 					: null,
 				memberships: memberships.map((m) => ({
 					organizationId: m.organizationId,
 					organizationType: m.organization.type,
 					role: m.role,
-					permissions: orgPermissionsMap[m.role] ?? {},
+					permissions: organizationPermissionsMap[m.role] ?? {},
 				})),
 			},
 			capabilities: {
@@ -519,7 +437,7 @@ export class UsersService {
 	) {
 		await this.requireUser(userId);
 		const memberships = await this.prisma.member.findMany({
-			where: { userId },
+			where: { userId, organization: { deletedAt: null } },
 			include: {
 				organization: {
 					select: {
@@ -991,7 +909,9 @@ export class UsersService {
 				inputPath,
 				AVATAR_MAX_BYTES,
 			);
-			let pipeline = sharp(inputPath, { failOn: 'error' });
+			// .rotate() antes do crop/resize: aplica a orientação EXIF
+			// (igual ao MediaTranscoder), senão fotos rodadas saem torcidas.
+			let pipeline = sharp(inputPath, { failOn: 'error' }).rotate();
 			if (input.crop) {
 				pipeline = pipeline.extract({
 					left: Math.round(input.crop.x),

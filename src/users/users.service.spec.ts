@@ -288,4 +288,59 @@ describe('UsersService', () => {
 			service.restoreUserAdmin(ACTOR_ID, USER_ID),
 		).rejects.toBeInstanceOf(BadRequestException);
 	});
+
+	it('filtra organizações soft-deleted em getMe, listMyOrganizations e getMyPermissions', async () => {
+		const membership = {
+			organizationId: 'org-1',
+			role: 'owner',
+			createdAt: new Date(),
+			organization: {
+				id: 'org-1',
+				name: 'Acme',
+				slug: 'acme',
+				type: 'ADVERTISER',
+				logo: null,
+			},
+		};
+		(prisma as any).member = {
+			findMany: jest.fn().mockResolvedValue([membership]),
+		};
+		(prisma as any).account = {
+			...prisma.account,
+			findMany: jest.fn().mockResolvedValue([]),
+		};
+		(prisma as any).session = {
+			...prisma.session,
+			count: jest.fn().mockResolvedValue(0),
+		};
+		(prisma as any).invitation = {
+			count: jest.fn().mockResolvedValue(0),
+		};
+
+		const expectedWhere = {
+			userId: USER_ID,
+			organization: { deletedAt: null },
+		};
+
+		await service.getMe(USER_ID, 'org-apagada');
+		expect(prisma.member.findMany).toHaveBeenCalledWith(
+			expect.objectContaining({ where: expectedWhere }),
+		);
+
+		const me = await service.getMe(USER_ID, 'org-apagada');
+		expect(me.activeOrganization).toBeNull();
+		expect(me.activeOrganizationId).toBeNull();
+
+		await service.listMyOrganizations(USER_ID);
+		expect(prisma.member.findMany).toHaveBeenLastCalledWith(
+			expect.objectContaining({ where: expectedWhere }),
+		);
+
+		const permissions = await service.getMyPermissions(
+			USER_ID,
+			'org-apagada',
+		);
+		expect(permissions.organization.activeOrganizationId).toBeNull();
+		expect(permissions.organization.activeRole).toBeNull();
+	});
 });

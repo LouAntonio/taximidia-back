@@ -91,6 +91,12 @@ describe('MediaService', () => {
 			},
 			campaignCreative: { count: jest.fn().mockResolvedValue(0) },
 			user: { findMany: jest.fn().mockResolvedValue([]) },
+			proofScreenshot: {
+				findMany: jest.fn().mockResolvedValue([]),
+			},
+			paymentProof: {
+				findMany: jest.fn().mockResolvedValue([]),
+			},
 		};
 		r2 = {
 			isConfigured: true,
@@ -417,5 +423,37 @@ describe('MediaService', () => {
 		expect(audit.record).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'media.cleanup' }),
 		);
+	});
+
+	it('runCleanup não apaga objectos referenciados por ProofScreenshot/PaymentProof', async () => {
+		const old = new Date(Date.now() - 48 * 3600_000);
+		const orphanKey = `ready-media/${ORG_ID}/orfao.jpg`;
+		const screenshotKey = `ready-media/${ORG_ID}/proof.jpg`;
+		const paymentKey = `ready-media/${ORG_ID}/payment.jpg`;
+		r2.listObjectPages.mockImplementation(() =>
+			(async function* () {
+				yield [
+					{ key: orphanKey, lastModified: old },
+					{ key: screenshotKey, lastModified: old },
+					{ key: paymentKey, lastModified: old },
+				];
+			})(),
+		);
+		(prisma as any).proofScreenshot.findMany.mockResolvedValue([
+			{ storageKey: screenshotKey },
+		]);
+		(prisma as any).paymentProof.findMany.mockResolvedValue([
+			{ storageKey: paymentKey },
+		]);
+
+		const summary = await service.runCleanup('admin');
+
+		expect(summary.orphanDeleted).toBeGreaterThanOrEqual(1);
+		const deletedKeys = r2.deleteObjects.mock.calls.flatMap(
+			(call: unknown[]) => call[1] as string[],
+		);
+		expect(deletedKeys).toContain(orphanKey);
+		expect(deletedKeys).not.toContain(screenshotKey);
+		expect(deletedKeys).not.toContain(paymentKey);
 	});
 });
