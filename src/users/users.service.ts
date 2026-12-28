@@ -306,15 +306,20 @@ export class UsersService {
 				}),
 			]);
 
+		const resolvedActiveOrganizationId =
+			activeOrganizationId && memberships.some((m) => m.organizationId === activeOrganizationId)
+				? activeOrganizationId
+				: (memberships[0]?.organizationId ?? null);
+
 		const organizations = memberships.map((member) => ({
 			organization: member.organization,
 			role: member.role,
 			joinedAt: member.createdAt,
-			isActive: member.organization.id === activeOrganizationId,
+			isActive: member.organization.id === resolvedActiveOrganizationId,
 		}));
 
 		const activeOrganization =
-			organizations.find((item) => item.isActive) ?? null;
+			organizations.find((item) => item.isActive) ?? organizations[0] ?? null;
 
 		return {
 			...this.presentUser(user),
@@ -462,11 +467,15 @@ export class UsersService {
 			},
 			orderBy: { createdAt: 'asc' },
 		});
+		const resolvedActiveOrganizationId =
+			activeOrganizationId && memberships.some((m) => m.organizationId === activeOrganizationId)
+				? activeOrganizationId
+				: (memberships[0]?.organizationId ?? null);
 		return memberships.map((m) => ({
 			organization: m.organization,
 			role: m.role,
 			joinedAt: m.createdAt,
-			isActive: m.organization.id === activeOrganizationId,
+			isActive: m.organization.id === resolvedActiveOrganizationId,
 		}));
 	}
 
