@@ -1,6 +1,12 @@
 import { betterAuth, APIError } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { admin, bearer, magicLink, organization } from 'better-auth/plugins';
+import {
+	admin,
+	bearer,
+	magicLink,
+	oneTap,
+	organization,
+} from 'better-auth/plugins';
 import type { ConfigService } from '@nestjs/config';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { Env } from '../config/env.validation.js';
@@ -195,6 +201,7 @@ export function createAuth(
 		},
 		plugins: [
 			bearer({ requireSignature: true }),
+			...(googleClientId ? [oneTap()] : []),
 			admin({
 				ac: globalAc,
 				roles: globalRoles,
