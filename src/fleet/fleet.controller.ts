@@ -9,12 +9,17 @@ import {
 	Param,
 	Patch,
 	Post,
+	Query,
 } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import {
 	createScreenSchema,
 	createSimCardSchema,
+	createVehicleBundleSchema,
 	createVehicleSchema,
+	listScreensQuerySchema,
+	listSimCardsQuerySchema,
+	listVehiclesQuerySchema,
 	updateGpsSchema,
 	updateScreenSchema,
 	updateSimCardSchema,
@@ -22,7 +27,11 @@ import {
 	uuidParamSchema,
 	type CreateScreenInput,
 	type CreateSimCardInput,
+	type CreateVehicleBundleInput,
 	type CreateVehicleInput,
+	type ListScreensQuery,
+	type ListSimCardsQuery,
+	type ListVehiclesQuery,
 	type UpdateScreenInput,
 	type UpdateSimCardInput,
 	type UpdateVehicleInput,
@@ -37,12 +46,27 @@ export class FleetController {
 
 	@Get('vehicles')
 	@HttpCode(HttpStatus.OK)
-	findAllVehicles(@Session() session: UserSession) {
+	findAllVehicles(
+		@Session() session: UserSession,
+		@Query({ schema: listVehiclesQuerySchema }) query: ListVehiclesQuery,
+	) {
 		return formatResponse(
 			HttpStatus.OK,
 			true,
-			this.fleet.findAllVehicles(session),
-			'Veículos encontrados',
+			this.fleet.findAllVehicles(session, query),
+			'Ve�culos encontrados',
+		);
+	}
+
+	@Get('vehicles/options/partner-organizations')
+	@Roles(['ADMIN', 'FLEET_MANAGER'])
+	@HttpCode(HttpStatus.OK)
+	listPartnerOrganizationOptions() {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.listPartnerOrganizationOptions(),
+			'Organiza��es parceiras',
 		);
 	}
 
@@ -74,7 +98,23 @@ export class FleetController {
 				session.user.id,
 				session.session?.activeOrganizationId,
 			),
-			'Veículo criado',
+			'Ve�culo criado',
+		);
+	}
+
+	@Post('vehicles/bundle')
+	@Roles(['ADMIN', 'FLEET_MANAGER'])
+	@HttpCode(HttpStatus.CREATED)
+	createVehicleBundle(
+		@Body({ schema: createVehicleBundleSchema })
+		body: CreateVehicleBundleInput,
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			HttpStatus.CREATED,
+			true,
+			this.fleet.createVehicleBundle(body, session.user.id),
+			'Viatura registada com ecr� e SIM',
 		);
 	}
 
@@ -123,11 +163,14 @@ export class FleetController {
 	}
 
 	@Get('sim-cards')
-	findAllSimCards(@Session() session: UserSession) {
+	findAllSimCards(
+		@Session() session: UserSession,
+		@Query({ schema: listSimCardsQuerySchema }) query: ListSimCardsQuery,
+	) {
 		return formatResponse(
 			HttpStatus.OK,
 			true,
-			this.fleet.findAllSimCards(session),
+			this.fleet.findAllSimCards(session, query),
 			'Sim cards encontrados',
 		);
 	}
@@ -192,12 +235,15 @@ export class FleetController {
 	}
 
 	@Get('screens')
-	findAllScreens(@Session() session: UserSession) {
+	findAllScreens(
+		@Session() session: UserSession,
+		@Query({ schema: listScreensQuerySchema }) query: ListScreensQuery,
+	) {
 		return formatResponse(
 			HttpStatus.OK,
 			true,
-			this.fleet.findAllScreens(session),
-			'Telas encontradas',
+			this.fleet.findAllScreens(session, query),
+			'Ecr�s encontrados',
 		);
 	}
 

@@ -31,7 +31,50 @@ export const createVehicleSchema = z.object({
 
 export const updateVehicleSchema = createVehicleSchema
 	.partial()
-	.omit({ organizationId: true });
+	.extend({ organizationId: z.uuid().nullable().optional() });
+
+export const createVehicleBundleScreenSchema = z.object({
+	deviceCode: z.string().trim().min(3).max(80),
+	model: z.string().trim().max(80).optional(),
+	firmware: z.string().trim().max(80).optional(),
+	status: screenStatusSchema.default('OFFLINE'),
+});
+
+export const createVehicleBundleSimCardSchema = z.object({
+	iccid: z.string().trim().min(10).max(40),
+	phoneNumber: z.string().trim().min(6).max(30).optional(),
+	carrier: z.string().trim().min(1).max(60).optional(),
+	status: simCardStatusSchema.default('AVAILABLE'),
+});
+
+export const createVehicleBundleSchema = z.object({
+	licensePlate: z.string().trim().min(4).max(20),
+	organizationId: z.uuid(),
+	status: vehicleStatusSchema.default('ACTIVE'),
+	latitude: z.number().min(-90).max(90).optional(),
+	longitude: z.number().min(-180).max(180).optional(),
+	zoneIds: z.array(z.uuid()).max(50).optional(),
+	screen: createVehicleBundleScreenSchema,
+	simCard: createVehicleBundleSimCardSchema,
+});
+
+export const listVehiclesQuerySchema = z.object({
+	organizationId: z.uuid().optional(),
+	status: vehicleStatusSchema.optional(),
+	search: z.string().trim().min(1).max(120).optional(),
+});
+
+export const listScreensQuerySchema = z.object({
+	organizationId: z.uuid().optional(),
+	status: screenStatusSchema.optional(),
+	search: z.string().trim().min(1).max(120).optional(),
+});
+
+export const listSimCardsQuerySchema = z.object({
+	organizationId: z.uuid().optional(),
+	status: simCardStatusSchema.optional(),
+	search: z.string().trim().min(1).max(120).optional(),
+});
 
 export const updateGpsSchema = z.object({
 	latitude: z.number().min(-90).max(90),
@@ -66,6 +109,12 @@ export const updateScreenSchema = createScreenSchema
 export const uuidParamSchema = z.object({ id: z.uuid() });
 
 export type CreateVehicleInput = z.infer<typeof createVehicleSchema>;
+export type CreateVehicleBundleInput = z.infer<
+	typeof createVehicleBundleSchema
+>;
+export type ListVehiclesQuery = z.infer<typeof listVehiclesQuerySchema>;
+export type ListScreensQuery = z.infer<typeof listScreensQuerySchema>;
+export type ListSimCardsQuery = z.infer<typeof listSimCardsQuerySchema>;
 export type UpdateVehicleInput = z.infer<typeof updateVehicleSchema>;
 export type CreateSimCardInput = z.infer<typeof createSimCardSchema>;
 export type UpdateSimCardInput = z.infer<typeof updateSimCardSchema>;

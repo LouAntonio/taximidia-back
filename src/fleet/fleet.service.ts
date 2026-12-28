@@ -11,13 +11,17 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type {
 	CreateScreenInput,
 	CreateSimCardInput,
+	CreateVehicleBundleInput,
 	CreateVehicleInput,
+	ListScreensQuery,
+	ListSimCardsQuery,
+	ListVehiclesQuery,
 	UpdateScreenInput,
 	UpdateSimCardInput,
 	UpdateVehicleInput,
 } from './fleet.schemas.js';
 
-const STAFF_ROLES = new Set(['ADMIN', 'FLEET_MANAGER', 'MODERATOR', 'FINANCE']);
+type FleetResource = 'vehicles' | 'screens' | 'simCards';
 
 @Injectable()
 export class FleetService {
@@ -28,9 +32,20 @@ export class FleetService {
 
 	private async orgScope(
 		session: UserSession,
+		resource: FleetResource = 'vehicles',
 	): Promise<string[] | undefined> {
 		const role = String((session.user as { role?: string }).role ?? 'USER');
-		if (STAFF_ROLES.has(role)) return undefined;
+		if (role === 'ADMIN' || role === 'FLEET_MANAGER') return undefined;
+		if (role === 'MODERATOR') {
+			if (resource === 'simCards') {
+				throw new ForbiddenException('Sem acesso a SIM cards');
+			}
+			return undefined;
+		}
+		if (role === 'FINANCE') {
+			throw new ForbiddenException('Sem acesso à frota');
+		}
+
 		const orgId = session.session?.activeOrganizationId;
 		if (!orgId) return [];
 		const organization = await this.prisma.organization.findUnique({
@@ -50,15 +65,63 @@ export class FleetService {
 			);
 		}
 		if (!organization || organization.deletedAt) return [];
+
+		const membership = await this.prisma.member.findFirst({
+			where: { organizationId: orgId, userId: session.user.id },
+			select: { id: true },
+		});
+		if (!membership) return [];
 		return [orgId];
 	}
 
-	async findAllVehicles(session: UserSession) {
-		const orgIds = await this.orgScope(session);
+	private async requirePartnerOrganization(organizationId: string) {
+		const organization = await this.prisma.organization.findFirst({
+			where: { id: organizationId, deletedAt: null },
+			select: { id: true, type: true, suspendedAt: true },
+		});
+		if (!organization) throw new NotFoundException('Organização não encontrada');
+		if (organization.suspendedAt) {
+			throw new ForbiddenException('Organização suspensa');
+		}
+		if (organization.type !== 'FLEET_PARTNER') {
+			throw new BadRequestException(
+				'A viatura deve ser atribuída a uma organização parceira de frota',
+			);
+		}
+		return organization;
+	}
+
+	async listPartnerOrganizationOptions() {
+		return this.prisma.organization.findMany({
+			where: {
+				type: 'FLEET_PARTNER',
+				deletedAt: null,
+				suspendedAt: null,
+			},
+			select: { id: true, name: true, slug: true, type: true },
+			orderBy: { name: 'asc' },
+		});
+	}
+
+	async findAllVehicles(session: UserSession, query: ListVehiclesQuery = {}) {
+		const orgIds = await this.orgScope(session, 'vehicles');
 		return this.prisma.vehicle.findMany({
 			where: {
 				deletedAt: null,
-				...(orgIds ? { organizationId: { in: orgIds } } : {}),
+				...(orgIds
+					? { organizationId: { in: orgIds } }
+					: query.organizationId
+						? { organizationId: query.organizationId }
+						: {}),
+				...(query.status ? { status: query.status } : {}),
+				...(query.search
+					? {
+							licensePlate: {
+								contains: query.search,
+								mode: 'insensitive' as const,
+							},
+						}
+					: {}),
 			},
 			include: {
 				simCard: {
@@ -115,20 +178,21 @@ export class FleetService {
 		organizationId?: string,
 	) {
 		const orgId = input.organizationId ?? organizationId;
-		if (orgId) {
-			const org = await this.prisma.organization.findFirst({
-				where: { id: orgId, deletedAt: null },
-				select: { id: true, suspendedAt: true },
-			});
-			if (!org) throw new NotFoundException('Organização não encontrada');
-			if (org.suspendedAt)
-				throw new ForbiddenException('Organização suspensa');
+		if (!orgId) {
+			throw new BadRequestException(
+				'organizationId � obrigat�rio para registar uma viatura',
+			);
 		}
+		await this.requirePartnerOrganization(orgId);
 		if (input.simCardId) {
 			const sim = await this.prisma.simCard.findFirst({
 				where: { id: input.simCardId, deletedAt: null },
+				select: { id: true, organizationId: true },
 			});
-			if (!sim) throw new NotFoundException('SIM não encontrado');
+			if (!sim) throw new NotFoundException('SIM n�o encontrado');
+			if (sim.organizationId && sim.organizationId !== orgId) {
+				throw new BadRequestException('O SIM pertence a outra organiza��o');
+			}
 		}
 
 		const vehicle = await withPrismaErrors(() =>
@@ -138,7 +202,7 @@ export class FleetService {
 						id: undefined,
 						licensePlate: input.licensePlate,
 						status: input.status,
-						organizationId: orgId ?? null,
+						organizationId: orgId,
 						simCardId: input.simCardId ?? null,
 						latitude: input.latitude,
 						longitude: input.longitude,
@@ -151,9 +215,7 @@ export class FleetService {
 						where: { id: { in: input.zoneIds }, deletedAt: null },
 					});
 					if (count !== input.zoneIds.length) {
-						throw new NotFoundException(
-							'Uma ou mais zonas não existem',
-						);
+						throw new NotFoundException('Uma ou mais zonas n�o existem');
 					}
 					await tx.vehicleZone.createMany({
 						data: input.zoneIds.map((zoneId) => ({
@@ -162,13 +224,19 @@ export class FleetService {
 						})),
 					});
 				}
+				if (input.simCardId) {
+					await tx.simCard.update({
+						where: { id: input.simCardId },
+						data: { organizationId: orgId },
+					});
+				}
 				return created;
 			}),
 		);
 
 		await this.audit.record({
 			actorUserId,
-			organizationId: orgId ?? null,
+			organizationId: orgId,
 			action: 'vehicle.create',
 			targetType: 'Vehicle',
 			targetId: vehicle.id,
@@ -177,19 +245,110 @@ export class FleetService {
 		return vehicle;
 	}
 
+	async createVehicleBundle(
+		input: CreateVehicleBundleInput,
+		actorUserId: string,
+	) {
+		await this.requirePartnerOrganization(input.organizationId);
+
+		const vehicle = await withPrismaErrors(() =>
+			this.prisma.$transaction(async (tx) => {
+				if (input.zoneIds?.length) {
+					const count = await tx.zone.count({
+						where: { id: { in: input.zoneIds }, deletedAt: null },
+					});
+					if (count !== input.zoneIds.length) {
+						throw new NotFoundException('Uma ou mais zonas não existem');
+					}
+				}
+
+				const simCard = await tx.simCard.create({
+					data: {
+						iccid: input.simCard.iccid,
+						phoneNumber: input.simCard.phoneNumber,
+						carrier: input.simCard.carrier,
+						status: input.simCard.status,
+						organizationId: input.organizationId,
+					},
+				});
+				const created = await tx.vehicle.create({
+					data: {
+						licensePlate: input.licensePlate,
+						status: input.status,
+						organizationId: input.organizationId,
+						simCardId: simCard.id,
+						latitude: input.latitude,
+						longitude: input.longitude,
+						lastSeenAt:
+							input.latitude !== undefined ? new Date() : null,
+					},
+				});
+				const screen = await tx.screen.create({
+					data: {
+						deviceCode: input.screen.deviceCode,
+						model: input.screen.model,
+						firmware: input.screen.firmware,
+						status: input.screen.status,
+						vehicleId: created.id,
+					},
+				});
+				if (input.zoneIds?.length) {
+					await tx.vehicleZone.createMany({
+						data: input.zoneIds.map((zoneId) => ({
+							vehicleId: created.id,
+							zoneId,
+						})),
+					});
+				}
+				return { vehicle: created, screen, simCard };
+			}),
+		);
+
+		await this.audit.record({
+			actorUserId,
+			organizationId: input.organizationId,
+			action: 'vehicle.bundleCreated',
+			targetType: 'Vehicle',
+			targetId: vehicle.vehicle.id,
+			metadata: {
+				licensePlate: vehicle.vehicle.licensePlate,
+				screenId: vehicle.screen.id,
+				simCardId: vehicle.simCard.id,
+			},
+		});
+		return this.findOneVehicle(vehicle.vehicle.id);
+	}
+
 	async updateVehicle(
 		id: string,
 		input: UpdateVehicleInput,
 		actorUserId: string,
 	) {
 		const existing = await this.findOneVehicle(id);
+		const { zoneIds, ...fields } = input;
+		if (fields.organizationId) {
+			await this.requirePartnerOrganization(fields.organizationId);
+		}
+		const targetOrganizationId =
+			fields.organizationId !== undefined
+				? fields.organizationId
+				: existing.organizationId;
 		if (input.simCardId) {
 			const sim = await this.prisma.simCard.findFirst({
 				where: { id: input.simCardId, deletedAt: null },
+				select: { id: true, organizationId: true },
 			});
 			if (!sim) throw new NotFoundException('SIM não encontrado');
+			if (
+				sim.organizationId &&
+				targetOrganizationId &&
+				sim.organizationId !== targetOrganizationId
+			) {
+				throw new BadRequestException(
+					'O SIM pertence a outra organização',
+				);
+			}
 		}
-		const { zoneIds, ...fields } = input;
 		const vehicle = await withPrismaErrors(() =>
 			this.prisma.$transaction(async (tx) => {
 				const updated = await tx.vehicle.update({
@@ -202,6 +361,18 @@ export class FleetService {
 							: {}),
 					},
 				});
+				const linkedSimId = Object.prototype.hasOwnProperty.call(
+					input,
+					'simCardId',
+				)
+					? input.simCardId
+					: existing.simCardId;
+				if (linkedSimId && fields.organizationId !== undefined) {
+					await tx.simCard.update({
+						where: { id: linkedSimId },
+						data: { organizationId: fields.organizationId },
+					});
+				}
 				if (zoneIds) {
 					await tx.vehicleZone.deleteMany({
 						where: { vehicleId: id },
@@ -228,11 +399,16 @@ export class FleetService {
 		);
 		await this.audit.record({
 			actorUserId,
-			organizationId: existing.organizationId,
+			organizationId: targetOrganizationId ?? existing.organizationId,
 			action: 'vehicle.update',
 			targetType: 'Vehicle',
 			targetId: id,
-			metadata: { fields: Object.keys(fields), zoneIds },
+			metadata: {
+				fields: Object.keys(fields),
+				zoneIds,
+				previousOrganizationId: existing.organizationId,
+				organizationId: fields.organizationId,
+			},
 		});
 		return vehicle;
 	}
@@ -314,19 +490,48 @@ export class FleetService {
 		});
 	}
 
-	async findAllSimCards(session: UserSession) {
-		const orgIds = await this.orgScope(session);
+	async findAllSimCards(session: UserSession, query: ListSimCardsQuery = {}) {
+		const orgIds = await this.orgScope(session, 'simCards');
 		return this.prisma.simCard.findMany({
 			where: {
 				deletedAt: null,
-				...(orgIds ? { organizationId: { in: orgIds } } : {}),
+				...(orgIds
+					? { organizationId: { in: orgIds } }
+					: query.organizationId
+						? { organizationId: query.organizationId }
+						: {}),
+				...(query.status ? { status: query.status } : {}),
+				...(query.search
+					? {
+							OR: [
+								{
+									iccid: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+								{
+									phoneNumber: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+								{
+									carrier: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+							],
+						}
+					: {}),
 			},
 			orderBy: { iccid: 'asc' },
 		});
 	}
 
 	async findOneSimCard(id: string, session: UserSession) {
-		const orgIds = await this.orgScope(session);
+		const orgIds = await this.orgScope(session, 'simCards');
 		const simCard = await this.prisma.simCard.findFirst({
 			where: {
 				id,
@@ -440,13 +645,37 @@ export class FleetService {
 		});
 	}
 
-	async findAllScreens(session: UserSession) {
-		const orgIds = await this.orgScope(session);
+	async findAllScreens(session: UserSession, query: ListScreensQuery = {}) {
+		const orgIds = await this.orgScope(session, 'screens');
+		const scopedOrganizationIds = orgIds
+			? orgIds
+			: query.organizationId
+				? [query.organizationId]
+				: undefined;
 		return this.prisma.screen.findMany({
 			where: {
 				deletedAt: null,
-				...(orgIds
-					? { vehicle: { organizationId: { in: orgIds } } }
+				...(scopedOrganizationIds
+					? { vehicle: { organizationId: { in: scopedOrganizationIds } } }
+					: {}),
+				...(query.status ? { status: query.status } : {}),
+				...(query.search
+					? {
+							OR: [
+								{
+									deviceCode: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+								{
+									model: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+							],
+						}
 					: {}),
 			},
 			orderBy: { deviceCode: 'asc' },
@@ -454,7 +683,7 @@ export class FleetService {
 	}
 
 	async findOneScreen(id: string, session: UserSession) {
-		const orgIds = await this.orgScope(session);
+		const orgIds = await this.orgScope(session, 'screens');
 		const screen = await this.prisma.screen.findFirst({
 			where: {
 				id,
