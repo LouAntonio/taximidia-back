@@ -5,6 +5,7 @@ export const organizationRoles = {
 	owner: organizationAc.newRole({
 		organization: ['read', 'update', 'delete'],
 		member: ['read', 'create', 'update', 'delete'],
+		invitation: ['create', 'cancel'],
 		campaign: ['read', 'create', 'update', 'delete'],
 		creative: ['read', 'create', 'update', 'delete'],
 		invoice: ['read', 'pay'],
@@ -15,6 +16,7 @@ export const organizationRoles = {
 	admin: organizationAc.newRole({
 		organization: ['read', 'update'],
 		member: ['read', 'create', 'update', 'delete'],
+		invitation: ['create', 'cancel'],
 		campaign: ['read', 'create', 'update', 'delete'],
 		creative: ['read', 'create', 'update', 'delete'],
 		invoice: ['read', 'pay'],
