@@ -353,7 +353,7 @@ model Vehicle {
 
 model SimCard {
 	id             String        @id @default(uuid(7)) @db.Uuid
-	iccid          String        @unique
+	iccid          String?       @unique
 	phoneNumber    String?       @unique
 	carrier        SimCarrier?
 	status         SimCardStatus @default(AVAILABLE)

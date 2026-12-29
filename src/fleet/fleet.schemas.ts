@@ -70,7 +70,7 @@ export const createVehicleBundleScreenSchema = z.object({
 });
 
 export const createVehicleBundleSimCardSchema = z.object({
-	iccid: z.string().trim().min(10).max(40),
+	iccid: z.string().trim().min(10).max(40).optional().or(z.literal('')),
 	phoneNumber: z.string().trim().min(6).max(30).optional(),
 	carrier: simCarrierSchema.optional(),
 	status: simCardStatusSchema.default('AVAILABLE'),
@@ -125,7 +125,7 @@ export const updateGpsSchema = z.object({
 });
 
 export const createSimCardSchema = z.object({
-	iccid: z.string().trim().min(10).max(40),
+	iccid: z.string().trim().min(10).max(40).optional().or(z.literal('')),
 	phoneNumber: z.string().trim().min(6).max(30).nullable().optional(),
 	carrier: simCarrierSchema.nullable().optional(),
 	organizationId: z.uuid().optional(),

@@ -355,7 +355,7 @@ export class FleetService {
 
 				const simCard = await tx.simCard.create({
 					data: {
-						iccid: input.simCard.iccid,
+						iccid: input.simCard.iccid?.trim() || null,
 						phoneNumber: input.simCard.phoneNumber ?? null,
 						carrier: input.simCard.carrier ?? null,
 						status: input.simCard.status,
@@ -688,7 +688,7 @@ export class FleetService {
 		const sim = await withPrismaErrors(() =>
 			this.prisma.simCard.create({
 				data: {
-					iccid: input.iccid,
+					iccid: input.iccid?.trim() || null,
 					phoneNumber: input.phoneNumber ?? null,
 					carrier: input.carrier ?? null,
 					status: input.status,
@@ -730,6 +730,9 @@ export class FleetService {
 		};
 		if (input.planExpiresAt === undefined) delete data.planExpiresAt;
 		if (input.lastTopUpAt === undefined) delete data.lastTopUpAt;
+		if ('iccid' in input) {
+			data.iccid = input.iccid?.trim() ? input.iccid.trim() : null;
+		}
 		const sim = await withPrismaErrors(() =>
 			this.prisma.simCard.update({ where: { id }, data }),
 		);
@@ -758,7 +761,7 @@ export class FleetService {
 				where: { id },
 				data: {
 					deletedAt: new Date(),
-					iccid: `${existing.iccid}:deleted:${id}`,
+					iccid: existing.iccid ? `${existing.iccid}:deleted:${id}` : null,
 					phoneNumber: null,
 				},
 			});
