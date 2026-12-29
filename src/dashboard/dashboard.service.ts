@@ -47,8 +47,9 @@ export class DashboardService {
 	private async requireOrg(
 		session: UserSession,
 		type: 'ADVERTISER' | 'FLEET_PARTNER',
+		queryOrgId?: string,
 	) {
-		const orgId = session.session?.activeOrganizationId;
+		const orgId = queryOrgId ?? session.session?.activeOrganizationId;
 		if (!orgId)
 			throw new ForbiddenException('Organização activa obrigatória');
 		const org = await this.prisma.organization.findFirst({
@@ -56,6 +57,10 @@ export class DashboardService {
 			select: { id: true, name: true, type: true },
 		});
 		if (!org) throw new ForbiddenException('Organização activa inválida');
+
+		const role = String((session.user as { role?: string }).role ?? 'USER');
+		if (role === 'ADMIN') return org;
+
 		const member = await this.prisma.member.findFirst({
 			where: { organizationId: orgId, userId: session.user.id },
 			select: { id: true },
@@ -453,7 +458,11 @@ export class DashboardService {
 	}
 
 	async advertiser(session: UserSession, query: DashboardQuery) {
-		const org = await this.requireOrg(session, 'ADVERTISER');
+		const org = await this.requireOrg(
+			session,
+			'ADVERTISER',
+			query.organizationId,
+		);
 		const since = dayStart(query.days);
 		const [
 			creativeByStatus,
@@ -535,7 +544,11 @@ export class DashboardService {
 	}
 
 	async partner(session: UserSession, query: DashboardQuery) {
-		const org = await this.requireOrg(session, 'FLEET_PARTNER');
+		const org = await this.requireOrg(
+			session,
+			'FLEET_PARTNER',
+			query.organizationId,
+		);
 		const since = dayStart(query.days);
 		const whereVehicle = { deletedAt: null, organizationId: org.id };
 		const [

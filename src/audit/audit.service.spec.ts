@@ -79,7 +79,7 @@ describe('AuditService', () => {
 			});
 		});
 
-		it('owner da org vê a actividade completa da organização', async () => {
+				it('owner da org ve a actividade completa da organizacao (so org)', async () => {
 			await listService.list(
 				{ userId: 'u1', role: 'USER' },
 				{
@@ -91,10 +91,10 @@ describe('AuditService', () => {
 			const where = JSON.stringify(findMany.mock.calls[0][0].where);
 			expect(where).toContain('019a0000-0000-7000-8000-0000000000aa');
 			expect(where).toContain('Organization');
-			expect(where).toContain('u1');
+			expect(where).not.toContain('"actorUserId":"u1"');
 		});
 
-		it('qualquer membro (viewer) vê a actividade completa da org com scope=organization', async () => {
+		it('qualquer membro (viewer) ve a actividade completa da org com scope=organization', async () => {
 			memberFindFirst.mockResolvedValue({ id: 'm1', role: 'viewer' });
 			await listService.list(
 				{ userId: 'u1', role: 'USER' },
@@ -107,7 +107,7 @@ describe('AuditService', () => {
 			const where = JSON.stringify(findMany.mock.calls[0][0].where);
 			expect(where).toContain('019a0000-0000-7000-8000-0000000000aa');
 			expect(where).toContain('Organization');
-			expect(where).toContain('u1');
+			expect(where).not.toContain('"actorUserId":"u1"');
 		});
 
 		it('não-membro com scope=organization só vê as próprias acções', async () => {
