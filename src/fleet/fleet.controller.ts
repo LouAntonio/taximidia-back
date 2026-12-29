@@ -1,4 +1,9 @@
-import { AllowAnonymous, Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import {
+	AllowAnonymous,
+	Roles,
+	Session,
+	type UserSession,
+} from '@thallesp/nestjs-better-auth';
 import {
 	Body,
 	Controller,
@@ -75,7 +80,6 @@ export class FleetController {
 		);
 	}
 
-	
 	@Get('fleet/tracking/vehicles')
 	@HttpCode(HttpStatus.OK)
 	listLiveTracking(
@@ -118,7 +122,7 @@ export class FleetController {
 			'Trajecto do veículo',
 		);
 	}
-@Get('vehicles/:id')
+	@Get('vehicles/:id')
 	findOneVehicle(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
@@ -236,7 +240,6 @@ export class FleetController {
 		);
 	}
 
-	
 	@Post('fleet/screens/:id/device-token')
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.OK)
@@ -264,7 +267,7 @@ export class FleetController {
 		);
 	}
 
-@Post('sim-cards')
+	@Post('sim-cards')
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.CREATED)
 	createSimCard(

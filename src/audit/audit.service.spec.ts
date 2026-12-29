@@ -79,7 +79,7 @@ describe('AuditService', () => {
 			});
 		});
 
-				it('owner da org ve a actividade completa da organizacao (so org)', async () => {
+		it('owner da org ve a actividade completa da organizacao (so org)', async () => {
 			await listService.list(
 				{ userId: 'u1', role: 'USER' },
 				{

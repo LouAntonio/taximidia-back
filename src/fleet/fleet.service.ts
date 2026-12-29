@@ -764,7 +764,9 @@ export class FleetService {
 				where: { id },
 				data: {
 					deletedAt: new Date(),
-					iccid: existing.iccid ? `${existing.iccid}:deleted:${id}` : null,
+					iccid: existing.iccid
+						? `${existing.iccid}:deleted:${id}`
+						: null,
 					phoneNumber: null,
 				},
 			});
@@ -1018,14 +1020,34 @@ export class FleetService {
 					: {}),
 			...(query.status ? { status: query.status } : {}),
 			...(query.driver
-				? { driverName: { contains: query.driver, mode: 'insensitive' } }
+				? {
+						driverName: {
+							contains: query.driver,
+							mode: 'insensitive',
+						},
+					}
 				: {}),
 			...(query.search
 				? {
 						OR: [
-							{ licensePlate: { contains: query.search, mode: 'insensitive' } },
-							{ fleetCode: { contains: query.search, mode: 'insensitive' } },
-							{ driverName: { contains: query.search, mode: 'insensitive' } },
+							{
+								licensePlate: {
+									contains: query.search,
+									mode: 'insensitive',
+								},
+							},
+							{
+								fleetCode: {
+									contains: query.search,
+									mode: 'insensitive',
+								},
+							},
+							{
+								driverName: {
+									contains: query.search,
+									mode: 'insensitive',
+								},
+							},
 						],
 					}
 				: {}),
@@ -1044,8 +1066,17 @@ export class FleetService {
 				driverName: true,
 				routeLabel: true,
 				organizationId: true,
-				organization: { select: { id: true, name: true, slug: true, type: true } },
-				screen: { select: { id: true, status: true, lastHeartbeatAt: true, deviceCode: true } },
+				organization: {
+					select: { id: true, name: true, slug: true, type: true },
+				},
+				screen: {
+					select: {
+						id: true,
+						status: true,
+						lastHeartbeatAt: true,
+						deviceCode: true,
+					},
+				},
 			},
 		});
 		return vehicles.map((v) => ({
@@ -1087,16 +1118,25 @@ export class FleetService {
 		const gte = query.from ? (toDate(query.from) ?? undefined) : undefined;
 		const lte = query.to ? (toDate(query.to) ?? undefined) : undefined;
 		if (gte || lte) {
-			where.recordedAt = { ...(gte ? { gte } : {}), ...(lte ? { lte } : {}) };
+			where.recordedAt = {
+				...(gte ? { gte } : {}),
+				...(lte ? { lte } : {}),
+			};
 		}
 		const total = await this.prisma.gpsPosition.count({ where });
 		// downsample simples: se houver mais pontos que maxPoints, salta por passo
 		const take = Math.min(total, query.maxPoints);
-		const step = total > query.maxPoints ? Math.ceil(total / query.maxPoints) : 1;
+		const step =
+			total > query.maxPoints ? Math.ceil(total / query.maxPoints) : 1;
 		let positions = await this.prisma.gpsPosition.findMany({
 			where,
 			orderBy: { recordedAt: 'asc' },
-			select: { id: true, latitude: true, longitude: true, recordedAt: true },
+			select: {
+				id: true,
+				latitude: true,
+				longitude: true,
+				recordedAt: true,
+			},
 			...(step === 1 ? { take: query.maxPoints } : {}),
 		});
 		if (step > 1) {
@@ -1132,34 +1172,59 @@ export class FleetService {
 	async generateScreenDeviceToken(screenId: string, actorUserId: string) {
 		const screen = await this.prisma.screen.findFirst({
 			where: { id: screenId, deletedAt: null },
-			select: { id: true, deviceCode: true, vehicleId: true, vehicle: { select: { organizationId: true } } },
+			select: {
+				id: true,
+				deviceCode: true,
+				vehicleId: true,
+				vehicle: { select: { organizationId: true } },
+			},
 		});
 		if (!screen) throw new NotFoundException('Ecrã não encontrado');
 		const token = randomBytes(32).toString('hex');
 		const authTokenHash = createHash('sha256').update(token).digest('hex');
-		await this.prisma.screen.update({ where: { id: screenId }, data: { authTokenHash } });
-		await this.audit.record({
-			actorUserId,
-			organizationId: screen.vehicle?.organizationId ?? null,
-			action: 'screen.deviceToken.generate',
-			targetType: 'Screen',
-			targetId: screenId,
-			metadata: { deviceCode: screen.deviceCode },
-		}).catch(() => undefined);
+		await this.prisma.screen.update({
+			where: { id: screenId },
+			data: { authTokenHash },
+		});
+		await this.audit
+			.record({
+				actorUserId,
+				organizationId: screen.vehicle?.organizationId ?? null,
+				action: 'screen.deviceToken.generate',
+				targetType: 'Screen',
+				targetId: screenId,
+				metadata: { deviceCode: screen.deviceCode },
+			})
+			.catch(() => undefined);
 		return { screenId, deviceCode: screen.deviceCode, token };
 	}
 
-	async ingestScreenGps(input: { deviceCode: string; token: string; latitude: number; longitude: number; recordedAt?: string }) {
+	async ingestScreenGps(input: {
+		deviceCode: string;
+		token: string;
+		latitude: number;
+		longitude: number;
+		recordedAt?: string;
+	}) {
 		const screen = await this.prisma.screen.findFirst({
 			where: { deviceCode: input.deviceCode, deletedAt: null },
-			select: { id: true, deviceCode: true, vehicleId: true, authTokenHash: true },
+			select: {
+				id: true,
+				deviceCode: true,
+				vehicleId: true,
+				authTokenHash: true,
+			},
 		});
 		if (!screen || !screen.authTokenHash) {
-			throw new ForbiddenException('Credenciais de dispositivo inválidas');
+			throw new ForbiddenException(
+				'Credenciais de dispositivo inválidas',
+			);
 		}
 		const hash = createHash('sha256').update(input.token).digest('hex');
 		if (hash !== screen.authTokenHash) {
-			throw new ForbiddenException('Credenciais de dispositivo inválidas');
+			throw new ForbiddenException(
+				'Credenciais de dispositivo inválidas',
+			);
 		}
 		if (!screen.vehicleId) {
 			throw new BadRequestException('Ecrã sem viatura associada');
@@ -1170,15 +1235,25 @@ export class FleetService {
 			orderBy: { recordedAt: 'desc' },
 			select: { recordedAt: true },
 		});
-		const tooSoon = last && (recordedAt.getTime() - last.recordedAt.getTime()) < 30_000;
+		const tooSoon =
+			last && recordedAt.getTime() - last.recordedAt.getTime() < 30_000;
 		await this.prisma.$transaction(async (tx) => {
 			await tx.vehicle.update({
 				where: { id: screen.vehicleId! },
-				data: { latitude: input.latitude, longitude: input.longitude, lastSeenAt: recordedAt },
+				data: {
+					latitude: input.latitude,
+					longitude: input.longitude,
+					lastSeenAt: recordedAt,
+				},
 			});
 			if (!tooSoon) {
 				await tx.gpsPosition.create({
-					data: { vehicleId: screen.vehicleId!, latitude: input.latitude, longitude: input.longitude, recordedAt },
+					data: {
+						vehicleId: screen.vehicleId!,
+						latitude: input.latitude,
+						longitude: input.longitude,
+						recordedAt,
+					},
 				});
 			}
 			await tx.screen.update({
