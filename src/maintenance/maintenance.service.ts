@@ -10,6 +10,7 @@ export type MaintenanceCleanupSummary = {
 	invitationsDeleted: number;
 	notificationsReadDeleted: number;
 	notificationsUnreadDeleted: number;
+	gpsPositionsDeleted: number;
 };
 
 @Injectable()
@@ -33,11 +34,17 @@ export class MaintenanceService {
 				infer: true,
 			}),
 		);
+		const gpsRetentionDays = await this.settings.getInt(
+			'tracking.gpsRetentionDays',
+			this.config.get('GPS_POSITION_RETENTION_DAYS', { infer: true }),
+		);
 
 		const readCutoff = new Date(now);
 		readCutoff.setDate(readCutoff.getDate() - readRetentionDays);
 		const unreadCutoff = new Date(now);
 		unreadCutoff.setDate(unreadCutoff.getDate() - unreadRetentionDays);
+		const gpsCutoff = new Date(now);
+		gpsCutoff.setDate(gpsCutoff.getDate() - gpsRetentionDays);
 
 		const [
 			sessions,
@@ -45,6 +52,7 @@ export class MaintenanceService {
 			invitations,
 			notificationsRead,
 			notificationsUnread,
+			gpsPositions,
 		] = await Promise.all([
 			this.prisma.session.deleteMany({
 				where: { expiresAt: { lt: now } },
@@ -61,6 +69,9 @@ export class MaintenanceService {
 			this.prisma.notification.deleteMany({
 				where: { readAt: null, createdAt: { lt: unreadCutoff } },
 			}),
+			this.prisma.gpsPosition.deleteMany({
+				where: { recordedAt: { lt: gpsCutoff } },
+			}),
 		]);
 
 		return {
@@ -69,6 +80,7 @@ export class MaintenanceService {
 			invitationsDeleted: invitations.count,
 			notificationsReadDeleted: notificationsRead.count,
 			notificationsUnreadDeleted: notificationsUnread.count,
+			gpsPositionsDeleted: gpsPositions.count,
 		};
 	}
 }

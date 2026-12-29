@@ -1,4 +1,4 @@
-import { Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
+import { AllowAnonymous, Roles, Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import {
 	Body,
 	Controller,
@@ -20,6 +20,9 @@ import {
 	listScreensQuerySchema,
 	listSimCardsQuerySchema,
 	listVehiclesQuerySchema,
+	trackingQuerySchema,
+	trajectoryQuerySchema,
+	deviceGpsIngestSchema,
 	updateGpsSchema,
 	updateScreenSchema,
 	updateSimCardSchema,
@@ -32,6 +35,8 @@ import {
 	type ListScreensQuery,
 	type ListSimCardsQuery,
 	type ListVehiclesQuery,
+	type TrackingQuery,
+	type TrajectoryQuery,
 	type UpdateScreenInput,
 	type UpdateSimCardInput,
 	type UpdateVehicleInput,
@@ -70,7 +75,50 @@ export class FleetController {
 		);
 	}
 
-	@Get('vehicles/:id')
+	
+	@Get('fleet/tracking/vehicles')
+	@HttpCode(HttpStatus.OK)
+	listLiveTracking(
+		@Session() session: UserSession,
+		@Query({ schema: trackingQuerySchema }) query: TrackingQuery,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.listLiveTracking(session, query),
+			'Posi??es em tempo real',
+		);
+	}
+
+	@Get('fleet/tracking/drivers')
+	@HttpCode(HttpStatus.OK)
+	listTrackingDrivers(
+		@Session() session: UserSession,
+		@Query('organizationId') organizationId?: string,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.listTrackingDrivers(session, organizationId),
+			'Condutores',
+		);
+	}
+
+	@Get('fleet/tracking/vehicles/:id/trajectory')
+	@HttpCode(HttpStatus.OK)
+	getVehicleTrajectory(
+		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+		@Query({ schema: trajectoryQuerySchema }) query: TrajectoryQuery,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.getVehicleTrajectory(params.id, session, query),
+			'Trajecto do ve?culo',
+		);
+	}
+@Get('vehicles/:id')
 	findOneVehicle(
 		@Param({ schema: uuidParamSchema }) params: { id: string },
 		@Session() session: UserSession,
@@ -188,7 +236,35 @@ export class FleetController {
 		);
 	}
 
-	@Post('sim-cards')
+	
+	@Post('fleet/screens/:id/device-token')
+	@Roles(['ADMIN', 'FLEET_MANAGER'])
+	@HttpCode(HttpStatus.OK)
+	generateScreenDeviceToken(
+		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.generateScreenDeviceToken(params.id, session.user.id),
+			'Token de dispositivo gerado',
+		);
+	}
+
+	@AllowAnonymous()
+	@Post('fleet/device/gps')
+	@HttpCode(HttpStatus.OK)
+	ingestDeviceGps(@Body({ schema: deviceGpsIngestSchema }) body: any) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.fleet.ingestScreenGps(body),
+			'Posi??o recebida',
+		);
+	}
+
+@Post('sim-cards')
 	@Roles(['ADMIN', 'FLEET_MANAGER'])
 	@HttpCode(HttpStatus.CREATED)
 	createSimCard(

@@ -101,14 +101,25 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
 	},
 	{
 		key: 'maintenance.notificationUnreadRetentionDays',
-		label: 'Notificações não lidas (dias)',
+		label: 'Notifica??es n?o lidas (dias)',
 		description:
-			'Dias de retenção das notificações não lidas antes da limpeza diária.',
+			'Dias de reten??o das notifica??es n?o lidas antes da limpeza di?ria.',
 		group: SETTING_GROUPS.MAINTENANCE,
 		envName: 'NOTIFICATION_UNREAD_RETENTION_DAYS',
 		min: 1,
 		max: 3650,
 		defaultValue: 180,
+	},
+	{
+		key: 'tracking.gpsRetentionDays',
+		label: 'Reten??o de posi??es GPS (dias)',
+		description:
+			'Dias de reten??o do hist?rico de posi??es GPS das viaturas (trajetos).',
+		group: SETTING_GROUPS.MAINTENANCE,
+		envName: 'GPS_POSITION_RETENTION_DAYS',
+		min: 1,
+		max: 3650,
+		defaultValue: 90,
 	},
 ];
 

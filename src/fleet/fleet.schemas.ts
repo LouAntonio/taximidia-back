@@ -170,6 +170,27 @@ export const updateScreenSchema = createScreenSchema
 
 export const uuidParamSchema = z.object({ id: z.uuid() });
 
+export const trackingQuerySchema = z.object({
+	organizationId: z.uuid().optional(),
+	driver: z.string().trim().min(1).max(120).optional(),
+	status: vehicleStatusSchema.optional(),
+	search: z.string().trim().min(1).max(120).optional(),
+});
+
+export const trajectoryQuerySchema = z.object({
+	from: isoDateTimeSchema.optional(),
+	to: isoDateTimeSchema.optional(),
+	maxPoints: z.coerce.number().int().min(50).max(5000).default(1000),
+});
+
+export const deviceGpsIngestSchema = z.object({
+	deviceCode: z.string().trim().min(3).max(80),
+	token: z.string().trim().min(16).max(256),
+	latitude: z.number().min(-90).max(90),
+	longitude: z.number().min(-180).max(180),
+	recordedAt: isoDateTimeSchema.optional(),
+});
+
 export type CreateVehicleInput = z.infer<typeof createVehicleSchema>;
 export type CreateVehicleBundleInput = z.infer<
 	typeof createVehicleBundleSchema
@@ -182,3 +203,5 @@ export type CreateSimCardInput = z.infer<typeof createSimCardSchema>;
 export type UpdateSimCardInput = z.infer<typeof updateSimCardSchema>;
 export type CreateScreenInput = z.infer<typeof createScreenSchema>;
 export type UpdateScreenInput = z.infer<typeof updateScreenSchema>;
+export type TrackingQuery = z.infer<typeof trackingQuerySchema>;
+export type TrajectoryQuery = z.infer<typeof trajectoryQuerySchema>;

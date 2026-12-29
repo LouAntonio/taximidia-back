@@ -14,12 +14,14 @@ describe('MaintenanceService', () => {
 			.fn()
 			.mockResolvedValueOnce({ count: 4 })
 			.mockResolvedValueOnce({ count: 5 });
+		const gpsPositionDeleteMany = jest.fn().mockResolvedValue({ count: 6 });
 
 		const prisma = {
 			session: { deleteMany: sessionDeleteMany },
 			verification: { deleteMany: verificationDeleteMany },
 			invitation: { deleteMany: invitationDeleteMany },
 			notification: { deleteMany: notificationDeleteMany },
+			gpsPosition: { deleteMany: gpsPositionDeleteMany },
 		} as unknown as PrismaService;
 
 		const config = {
@@ -27,6 +29,7 @@ describe('MaintenanceService', () => {
 				const values: Record<string, number> = {
 					NOTIFICATION_READ_RETENTION_DAYS: 90,
 					NOTIFICATION_UNREAD_RETENTION_DAYS: 180,
+					GPS_POSITION_RETENTION_DAYS: 90,
 				};
 				return values[key];
 			}),
@@ -45,6 +48,7 @@ describe('MaintenanceService', () => {
 			invitationsDeleted: 1,
 			notificationsReadDeleted: 4,
 			notificationsUnreadDeleted: 5,
+			gpsPositionsDeleted: 6,
 		});
 
 		expect(sessionDeleteMany).toHaveBeenCalledWith({
