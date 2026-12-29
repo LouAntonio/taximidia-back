@@ -86,7 +86,7 @@ export class FleetController {
 			HttpStatus.OK,
 			true,
 			this.fleet.listLiveTracking(session, query),
-			'Posi??es em tempo real',
+			'Posições em tempo real',
 		);
 	}
 
@@ -115,7 +115,7 @@ export class FleetController {
 			HttpStatus.OK,
 			true,
 			this.fleet.getVehicleTrajectory(params.id, session, query),
-			'Trajecto do ve?culo',
+			'Trajecto do veículo',
 		);
 	}
 @Get('vehicles/:id')
@@ -260,7 +260,7 @@ export class FleetController {
 			HttpStatus.OK,
 			true,
 			this.fleet.ingestScreenGps(body),
-			'Posi??o recebida',
+			'Posição recebida',
 		);
 	}
 
