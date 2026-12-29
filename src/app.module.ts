@@ -6,6 +6,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller';
 import { AuditModule } from './audit/audit.module.js';
 import { BetterAuthModule } from './auth/auth.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
 import { CommonModule } from './common/common.module.js';
 import { FleetModule } from './fleet/fleet.module.js';
 import { type Env, validateEnv } from './config/env.validation.js';
@@ -68,6 +69,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		CommonModule,
 		AuditModule,
 		SettingsModule,
+		DashboardModule,
 		GeoModule,
 		ZonesModule,
 		FleetModule,
