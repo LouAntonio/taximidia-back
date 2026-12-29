@@ -79,6 +79,14 @@ enum SimCardStatus {
 	CANCELLED
 }
 
+// Operadoras 4G em Angola (chip dentro da caixa LED do ecrã).
+enum SimCarrier {
+	UNITEL
+	AFRICELL
+	MOVICEL
+	OTHER
+}
+
 enum ZoneType {
 	CITY
 	AIRPORT_CORRIDOR
@@ -309,9 +317,15 @@ model Invitation {
 model Vehicle {
 	id             String        @id @default(uuid(7)) @db.Uuid
 	licensePlate   String        @unique
+	fleetCode      String?       @unique
 	status         VehicleStatus @default(ACTIVE)
 	organizationId String?       @db.Uuid
-	simCardId      String?       @unique @db.Uuid
+	routeLabel   String?
+	// Contacto operacional sem login; dado pessoal (APD Lei n.º 22/11) — driverPhone restrito a staff e ao FLEET_PARTNER dono.
+	driverName   String?
+	driverPhone  String?
+	installedAt  DateTime?
+	notes        String?
 	latitude       Float?
 	longitude      Float?
 	// Mantida por trigger a partir de latitude/longitude; consultada apenas via SQL PostGIS.
@@ -322,7 +336,6 @@ model Vehicle {
 	deletedAt      DateTime?
 
 	organization Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-	simCard      SimCard?        @relation(fields: [simCardId], references: [id], onDelete: SetNull)
 	screen       Screen?
 	positions    GpsPosition[]
 	impressions  ImpressionEvent[]
@@ -342,19 +355,28 @@ model SimCard {
 	id             String        @id @default(uuid(7)) @db.Uuid
 	iccid          String        @unique
 	phoneNumber    String?       @unique
-	carrier        String?
+	carrier        SimCarrier?
 	status         SimCardStatus @default(AVAILABLE)
+	// organizationId null = SIM corporativo da própria TáxiMídia.
 	organizationId String?       @db.Uuid
+	planName       String?
+	monthlyDataLimitMb Int?
+	dataUsedMb     Int           @default(0)
+	planExpiresAt  DateTime?
+	lastTopUpAt    DateTime?
+	monthlyCostCents Int?
+	notes          String?
 	createdAt      DateTime      @default(now())
 	updatedAt      DateTime      @default(now()) @updatedAt
 	deletedAt      DateTime?
 
 	organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-	vehicle      Vehicle?
+	screen       Screen?
 
 	@@index([organizationId])
 	@@index([status])
 	@@index([deletedAt])
+	@@index([planExpiresAt])
 }
 
 model Screen {
@@ -364,16 +386,32 @@ model Screen {
 	firmware       String?
 	status         ScreenStatus @default(OFFLINE)
 	vehicleId      String?      @unique @db.Uuid
+	// O chip 4G vive dentro da caixa LED: o SIM pertence ao ecrã, não à viatura.
+	simCardId      String?      @unique @db.Uuid
+	// Hash do segredo por dispositivo (auth atrás de CGNAT 4G) — nunca devolvido na API.
+	authTokenHash  String?
+	width          Int          @default(240)
+	height         Int          @default(80)
+	hasGps         Boolean      @default(false)
 	lastHeartbeatAt DateTime?
+	lastSyncAt     DateTime?
+	lastError      String?
+	freeStorageMb  Int?
+	brightness     Int?
+	temperatureC   Float?
+	installedAt    DateTime?
+	notes          String?
 	createdAt      DateTime     @default(now())
 	updatedAt      DateTime     @default(now()) @updatedAt
 	deletedAt      DateTime?
 
 	vehicle Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+	simCard SimCard? @relation(fields: [simCardId], references: [id], onDelete: SetNull)
 	campaignVehicles CampaignVehicle[]
 
 	@@index([status])
 	@@index([deletedAt])
+	@@index([lastHeartbeatAt])
 }
 
 model Zone {

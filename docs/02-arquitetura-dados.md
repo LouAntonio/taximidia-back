@@ -47,9 +47,9 @@ Os `@unique` do Prisma são mantidos (preservam os `upsert` do seed e a validaç
 | Modelo | Campo(s) único(s) | Acção ao soft-deletar |
 | :--- | :--- | :--- |
 | `User` | `email` | `email` → `<email>:deleted:<id>` (mesmo padrão dos restantes modelos; o `restoreUserAdmin` remove o sufixo `:deleted:<id>`) |
-| `Vehicle` | `licensePlate`, `simCardId` | `licensePlate` → `<valor>:deleted:<id>`; `simCardId = null` |
-| `SimCard` | `iccid`, `phoneNumber` | `iccid` → `<valor>:deleted:<id>`; `phoneNumber = null` |
-| `Screen` | `deviceCode`, `vehicleId` | `deviceCode` → `<valor>:deleted:<id>`; `vehicleId` libertado pela política do `Vehicle` |
+| `Vehicle` | `licensePlate`, `fleetCode` | `licensePlate`/`fleetCode` → `<valor>:deleted:<id>`; o SIM vive no `Screen` e não é tocado |
+| `SimCard` | `iccid`, `phoneNumber` | `iccid` → `<valor>:deleted:<id>`; `phoneNumber = null`; desassocia o SIM do `Screen` (`simCardId = null`) |
+| `Screen` | `deviceCode`, `vehicleId`, `simCardId` | `deviceCode` → `<valor>:deleted:<id>`; `vehicleId = null`; `simCardId = null` |
 | `Zone` | `slug` | `<valor>:deleted:<id>` |
 | `Creative` | `storageKey`, `readyStorageKey`, `rawStorageKey` | Exceção: as chaves contêm o UUIDv7 do criativo e nunca são reutilizadas, por isso **não são renomeadas** — o tombstone retém as keys reais para o cleanup retentar o apagamento no R2; purge físico só após retenção e apenas sem campanhas associadas |
 | `Campaign` | `[organizationId, name]` | `name` → `<valor>:deleted:<id>` |
