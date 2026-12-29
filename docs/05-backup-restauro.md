@@ -13,8 +13,10 @@ Fonte: `docker/postgres/Dockerfile` + `wal-archive.sh`, `ops/backup/` (`Dockerfi
 
 Destino único: bucket Backblaze B2 com **Object Lock (retenção 30 dias)**, prefixos `walg/` (WAL-G/PITR) e `pgdump/` (dumps lógicos `.sql.zst.age` + `.sha256`). O serviço só arranca explicitamente:
 
+> Pré-requisito: rede externa `taximidia` (`make network`). Não há target `make backup` — usa-se o Compose directamente, sempre com `-f docker-compose.yml` para não carregar o override de dev.
+
 ```bash
-docker compose --profile backup up -d --build backup
+docker compose -f docker-compose.yml --profile backup up -d --build backup
 ```
 
 Sem `BACKBLAZE_B2_BUCKET`, o `archive_command` regista um aviso e **descarta** o WAL (dev local): em produção estas variáveis são obrigatórias e a ausência de objectos em `walg/` no primeiro dia é sinal de alarme.
@@ -40,10 +42,10 @@ Retenção: `wal-g delete retain FULL <BACKUP_RETAIN_COUNT>` corre no fim de cad
 ## 3. Verificação da primeira execução
 
 ```bash
-docker compose --profile backup up -d --build backup postgres
-docker compose logs -f backup postgres   # sem erros de archive/rclone/wal-g
-docker compose exec backup wal-g wal-show
-docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+docker compose -f docker-compose.yml --profile backup up -d --build backup postgres
+docker compose -f docker-compose.yml logs -f backup postgres   # sem erros de archive/rclone/wal-g
+docker compose -f docker-compose.yml exec backup wal-g wal-show
+docker compose -f docker-compose.yml exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   -c "SELECT count(*) FROM pg_stat_archiver;"   # archived_count a crescer, failed_count = 0
 ```
 

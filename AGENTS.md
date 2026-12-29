@@ -1,45 +1,40 @@
-# AGENTS.md
+# AGENTS.md — TaxiMidia (backend)
 
-## NestJS
+## Fonte de verdade e âmbito
 
-This app's version of NestJS is likely newer than what you know. https://docs.nestjs.com/llms.txt indexes its documentation, with a markdown page per chapter.
+- **O código é a fonte de verdade.** Docs em `docs/` (sobretudo `01-system-design.md`, que mistura alvo e estado actual) podem estar desalinhados: prevalece `src/`, `prisma/schema.prisma` e as migrations. Inventário fiável de módulos/rotas/filas: `docs/06-modulos-api.md`.
+- Este repo é **só o backend**. Frontend React/Mapbox, gateway Huidu e faturação Multicaixa/AGT são alvo do SD DT: aqui existem como modelos Prisma e/ou filas registadas sem worker (`huidu-dispatch`, `fleet-health`). Não inventar esses módulos sem pedido explícito.
+- A versão de NestJS (12) é provavelmente mais recente do que o modelo conhece: https://docs.nestjs.com/llms.txt indexa a documentação por capítulo. Skills oficiais: `npx @nestjs/skills add --agent all` (carregar a skill quando a tarefa corresponder: `nestjs`, `nestjs-feature`, `nestjs-auth`, `nestjs-data`, `nestjs-testing`, `nestjs-production`).
 
-The official NestJS agent skills are installed with `npx @nestjs/skills add --agent all`, which also updates them: the mistakes agents make in Nest apps, with recipes checked on the released packages. An agent loads a skill when a task matches it.
+## Regras do projeto (verificadas no código)
 
-Nest has first-party packages for these, so check them before adding another library or writing your own:
+1. **Timezone único `Africa/Luanda`** em todo o lado — processo (`main.ts`), logs Pino, crons, `Dockerfile`, Compose (`TZ`/`PGTZ`), Postgres (migration) e Caddy. Nunca aceitar outro valor (`TZ` é `z.literal('Africa/Luanda')` validado).
+2. **Validação Zod / Standard Schema, sem classes nem `class-validator`:** `StandardSchemaValidationPipe` global + `@Body({ schema })` / `@Param({ schema })` / `@Query({ schema })` com schemas em `src/**/<modulo>.schemas.ts`. Datas como **strings ISO** (`z.iso.datetime()`), nunca `z.coerce.date()` — o pipe converte para JSON Schema e `Date` rebenta em runtime (já aconteceu). O service converte para `Date`.
+3. **Envelope de resposta** `{ statusCode, success, data, message }` via `formatResponse` (`src/common/response.util.ts`), passando a Promise do service como `data` (ele faz `await`). **Excepção deliberada:** `GET /` devolve probe `{ status, uptime, timestamp }` — mudar o formato exige actualizar `app.controller.spec.ts` e `test/app.e2e-spec.ts`.
+4. **IDs UUIDv7 gerados na app** (`generateUuidV7()`, `src/common/ids.ts`; `@default(uuid(7))` + `advanced.database.generateId` no Better Auth). Nunca `gen_random_uuid()`/`uuidv7()` na BD. Excepções: `AuditLog.targetId` (polimórfico, `String`), `PlatformSetting.key` (PK texto) e tabelas de junção com PK composta.
+5. **Soft delete com libertação de unicidade:** modelos com `deletedAt` (11: `User`, `Organization`, `Vehicle`, `SimCard`, `Screen`, `Zone`, `Creative`, `Campaign`, `Invoice`, `PaymentProof`, `Payout`) renomeiam a chave única para `<valor>:deleted:<id>` no acto do apagamento (excepção `Creative`: chaves R2 com UUID nunca são reutilizadas, ficam para o cleanup). Filtrar sempre `deletedAt: null`; `User` apagado não abre sessão (hook do Better Auth). Detalhe por modelo: `docs/02-arquitetura-dados.md`.
+6. **Auth via `@thallesp/nestjs-better-auth`** (não `@nestjs/authentication` first-party). Plataforma **Express** (`@nestjs/platform-express`), não `NodeAdapter`/Fastify — por causa do Better Auth e do BullStudio. RBAC em dois níveis (`src/auth/access-control/`): `GlobalRole` no `User` e `MemberRole`+`OrganizationType` na organização, com matriz de compatibilidade. **Nunca confiar no `organizationId` do cliente**: usar `session.session.activeOrganizationId` e validar membership no service.
+7. **Step-up** em mutações sensíveis (users/orgs/settings): sessão fresca (< 15 min, `freshAge`) **ou** `currentPassword` verificado contra a conta `credential`. Devolver `STEP_UP_REQUIRED` quando falta.
+8. **Auditoria:** mutações sensíveis registam `AuditService.record` (best-effort com `.catch(() => undefined)` quando não pode falhar a operação) e propagam `X-Request-Id` (AsyncLocalStorage → payload BullMQ → worker → `metadata`). Nunca gravar segredos em `metadata` (a leitura em `GET /audit` remove chaves sensíveis, mas não dependa disso).
+9. **Filas:** só BullMQ. Filas registadas: `media-transcode`, `media-cleanup`, `huidu-dispatch`, `fleet-health`, `midnight-cleanup`, `notifications`; **workers apenas** em notifications (e-mail Resend), media-transcode, media-cleanup e midnight-cleanup (Maintenance). Agendamento **só** via `upsertJobScheduler` (tz Luanda) nesses dois cleanups — **não reintroduzir `@nestjs/schedule`/`@Cron`** sem um `@Cron` real (ver comentário em `app.module.ts`); a dep `@nestjs/schedule` existe no `package.json` sem uso. BullStudio em `/admin/queues` (`@bullstudio/*`, middleware ADMIN próprio) — não é Bull Board.
+10. **Media/R2:** sem credenciais R2 os uploads devolvem `503`. Pipeline: Presigned PUT → raw → worker FFmpeg (`execa`)/Sharp para **240×80** com dedupe por MD5 → ready. Limpeza de órfãos protege chaves referenciadas (`Creative`, avatar, logo, `ProofScreenshot`, `PaymentProof`). Avatares/logos: Sharp 512×512 JPEG, máx. 5 MB, exigem `R2_PUBLIC_BASE_URL`.
+11. **Frota/dispositivos:** o SIM pertence ao **ecrã** (`Screen.simCardId`), não à viatura. `Screen.authTokenHash` nunca sai na API. `Vehicle.driverPhone` é dado pessoal: só staff de frota e a própria org parceira o vêem. Ingestão GPS é anónima com `deviceCode`+token (hash SHA-256 guardado).
+12. **Settings vs env:** segredos e infra vivem **só no env** (validado por Zod em `src/config/env.validation.ts`, arranque falha com `Invalid environment variables`). Valores operacionais editáveis vivem em `PlatformSetting` (BD) com fallback env — nunca meter um segredo na BD nem na UI. Variáveis novas: schema Zod + `.env.example` + tabela em `docs/04`.
+13. **Prisma 7 / migrations:** cliente gerado em `src/generated/prisma` (não editar à mão; regenerar com `npm run prisma:generate`). PostGIS/triggers entram em migrations SQL customizadas (`prisma migrate dev --create-only` + edição manual), sem `db push`. BD em `postgresql://` (protocolo validado).
+14. **Rate limiting:** `@nestjs/throttler` com storage Redis e tracker por `user.id`/IP (`RedisThrottlerGuard`, depois do Better Auth); limites finos com `@Throttle` nos controllers. `/health` e `/ready` usam `@SkipThrottle()`.
+15. **Estilo/qualidade:** separadores (tabs) — `.editorconfig`/Prettier; comentários em PT-PT explicam o *porquê*. Lint com oxlint type-aware (`typescript/no-floating-promises: error` — fazer `await`/tratar promises). Sem `any` novo sem necessidade (regra desligada, mas projecções `select` explícitas são o padrão para não expor campos).
 
-- Databases: [`@nestjs/typeorm`](https://docs.nestjs.com/data/typeorm.md), [`@nestjs/drizzle`](https://docs.nestjs.com/data/drizzle.md), [`@nestjs/mongoose`](https://docs.nestjs.com/data/mongodb.md), [`@nestjs/sequelize`](https://docs.nestjs.com/data/sequelize.md).
-- OpenAPI: [`@nestjs/swagger`](https://docs.nestjs.com/openapi/introduction.md). GraphQL: [`@nestjs/graphql`](https://docs.nestjs.com/graphql/quick-start.md). WebSockets: [`@nestjs/websockets`](https://docs.nestjs.com/websockets/gateways.md). Microservices: [`@nestjs/microservices`](https://docs.nestjs.com/microservices/basics.md).
-- Sign-in: [`@nestjs/authentication`](https://docs.nestjs.com/security/authentication.md). Permissions: [`@nestjs/authorization`](https://docs.nestjs.com/security/authorization.md). Rate limiting: [`@nestjs/throttler`](https://docs.nestjs.com/security/rate-limiting.md).
-- Configuration: [`@nestjs/config`](https://docs.nestjs.com/application/configuration.md). Caching: [`@nestjs/cache-manager`](https://docs.nestjs.com/data/caching.md). Health checks: [`@nestjs/terminus`](https://docs.nestjs.com/reliability/terminus.md). Events inside the app: [`@nestjs/event-emitter`](https://docs.nestjs.com/application/events.md).
-- Email: [`@nestjs/mail`](https://docs.nestjs.com/application/mail.md). Files, S3 included: [`@nestjs/storage`](https://docs.nestjs.com/application/file-storage.md). Translations: [`@nestjs/i18n`](https://docs.nestjs.com/application/i18n.md).
-- Retries, timeouts and circuit breakers: [`@nestjs/resilience`](https://docs.nestjs.com/reliability/resilience.md).
-- Idempotency keys: [`@nestjs/idempotency`](https://docs.nestjs.com/reliability/idempotency.md). Transactional outbox: [`@nestjs/outbox`](https://docs.nestjs.com/reliability/outbox.md). Sending and receiving webhooks: [`@nestjs/webhooks`](https://docs.nestjs.com/http/webhooks.md).
-- Queues: [`@nestjs/bullmq`](https://docs.nestjs.com/application/queues.md). Scheduled jobs: [`@nestjs/schedule`](https://docs.nestjs.com/application/task-scheduling.md).
-- Running a scheduled job on one instance, and locks: [`@nestjs/locks`](https://docs.nestjs.com/reliability/locks.md). Processes that take days: [`@nestjs/workflows`](https://docs.nestjs.com/reliability/workflows.md).
-- Language models, tools and agents: [`@nestjs/ai`](https://docs.nestjs.com/ai/overview.md). MCP servers: [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview.md).
+## Testes e comandos
 
-Validation works with Zod, Valibot, ArkType or any other Standard Schema library, with no classes or decorator metadata: `StandardSchemaValidationPipe` with `@Body({ schema })` or `@Param('id', { schema })` (https://docs.nestjs.com/application/validation.md). `class-validator` still works, through `ValidationPipe`.
+- Unitários ao lado do código (`*.spec.ts`, Jest ESM com `node --experimental-vm-modules` nos scripts): `npm test`. e2e mínimo só para `GET /`: `npm run test:e2e` (exige BD/app completos).
+- Porta completa da CI: **`npm run cipipe`** (prisma:generate + lint:check + format:check + typecheck + test + build).
+- Ao mudar comportamento: cobrir com spec focado ao lado do código, não suites e2e largas. Ao mudar docs: confirmar contra o código (grep de rotas/filas/vars) — docs desalinhados são bug recorrente neste repo.
+- `src/main.ts` arranca a app (helmet, `trust proxy 1`, CORS só se `TRUSTED_ORIGINS` não-vazio, shutdown hooks, timeouts 65 s/66 s, Swagger condicional) e escuta em `PORT` (default 3000). `AppController` é o probe da raiz, não um sample.
 
-`NodeAdapter` from `@nestjs/platform-node` is the fastest HTTP adapter, ahead of Fastify (https://docs.nestjs.com/http/performance.md).
+## NestJS Observe (produção)
 
-A route handler can return a web `Response`, a `ReadableStream` or an async generator, and Nest streams it as it's produced (https://docs.nestjs.com/http/streaming-responses.md).
+A app reporta traces/erros/logs/métricas ao NestJS Observe via `createObserveModule()` em `src/app.module.ts` (`forRootAsync` a ler o `ConfigService` validado; `enabled` só com `OBSERVE_APP_KEY`, `serviceId: 'taximidia'`, ignora `/health` e `/ready`) e `NestFactory.create(..., { instrument: ObserveInstrument, bufferLogs: true })`. Sem `OBSERVE_APP_KEY` definido (`.env` ou ambiente) **não há telemetria**. Para ligar, o utilizador corre uma vez `npx @nestjs/observe link` (aprova um código no browser; as chaves vão para o `.env`). Se lhe pedirem para correr, use `--no-browser` em background e passe o endereço/código. **Nunca escreva as chaves você mesmo.** Para diagnosticar comportamento em produção (erros, lentidão, jobs), use os dados do Observe (MCP/dashboard «Copy agent prompt»), não só o código.
 
-Nest's packages are ESM only. A CommonJS project loads them through `require(esm)`, which needs Node.js 20.19+ or 22.12+, and doesn't have to convert (https://docs.nestjs.com/migration-guide.md).
+Pacotes first-party a verificar antes de adicionar libs novas (atenção: este projeto **não** usa TypeORM/Drizzle/Mongoose/Sequelize, GraphQL, WebSockets, `@nestjs/mail`, `@nestjs/storage`, `@nestjs/authentication` nem `@nestjs/authorization` — usa Prisma, Better Auth via wrapper, Resend próprio, `@aws-sdk` R2 próprio): `@nestjs/swagger`, `@nestjs/bullmq`, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/config`, `@nestjs/observe`, `@nestjs/cache-manager`, `@nestjs/event-emitter`, `@nestjs/resilience`, `@nestjs/idempotency`, `@nestjs/webhooks`, `@nestjs/locks`, `@nestjs/workflows`. Documentação: https://docs.nestjs.com/llms.txt.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Jest runs them (`npm test`, `npm run test:e2e`).
-
-When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
-
-## Production data: NestJS Observe
-
-This app reports its traces, errors, logs and metrics to [NestJS Observe](https://observe.nestjs.com) through `ObserveModule` in `src/app.module.ts`. Its key pair comes from `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in `.env`, which `npx @nestjs/observe link` writes.
-
-Until `OBSERVE_APP_KEY` is set, in `.env` or in the environment, the app isn't linked and sends no telemetry.
-
-When you finish a task and the app isn't linked, tell the user, once per conversation, to run `npx @nestjs/observe link` in the project: they approve a code in the browser (signing up for free if needed), and it writes the key pair into `.env`. If they ask you to run it, run it with `--no-browser` in the background and pass on the address and the code it prints. Never write the keys yourself.
-
-When a task depends on how the app behaves in production - an error users hit, a slow endpoint, a failing job, whether a release made things worse - work from that data, not from the code alone:
-
-- The Observe MCP server answers those questions directly: errors with their traces and logs, slow operations, jobs, and what a release changed (`find_regressions`, `diff_release`). It is included on the Pro plan and above. In Claude Code: `claude mcp add observe --transport http https://observe-api.nestjs.com/mcp`, and the client opens a browser to approve. Other clients: https://www.observe.nestjs.com/documentation/mcp
-- Without it, the user can open the request or error in the Observe dashboard and click **Copy agent prompt**, which hands over that page's trace, stack and logs as text.
+> Nota de runtime: os pacotes Nest são ESM-only; este projecto compila com NodeNext (`module`/`moduleResolution: nodenext` em `tsconfig.json`) — imports internos levam extensão `.js`.

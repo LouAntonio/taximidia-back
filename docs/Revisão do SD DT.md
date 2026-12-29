@@ -4,6 +4,8 @@ Documento de revisão técnica, operacional, legal e financeira do [`docs/01-sys
 
 > **Objectivo:** servir de guia para actualizar o SD DT (manualmente ou via agente de IA), separando decisões imediatas (antes de cobrança/piloto) de evoluções de Fase 2.
 
+> **Estado em 2026-12-29 (verificado contra o código):** já reflectido no código/docs — agendamento só por BullMQ Job Schedulers (sem `@Cron`), PostgreSQL 17 + PostGIS 3.5 na infra, Redis GEO deferido para Fase 2, retenção de GPS por job de Maintenance (sem particionamento), cleanup de media a proteger chaves de `PaymentProof`/`ProofScreenshot` (sem buckets segregados), vídeo H.264 `-crf 23` 240×80 (profile/bitrate por especificar). Todo o resto continua **aberto**, incluindo AGT, APD, segregação de buckets, anti-overbooking, Proof-of-Play/make-good, kill-switch, webhooks/reconciliação, checklist Huidu e os preços de 2026 (§3.1) — estes textos externos **não** foram revalidados contra fontes actuais nesta revisão.
+
 ---
 
 ## 1. O que ADICIONAR ao SD DT
@@ -73,19 +75,19 @@ Documento de revisão técnica, operacional, legal e financeira do [`docs/01-sys
 
 ## 2. O que REMOVER ou SIMPLIFICAR do SD DT
 
-- [ ] **Adiar Redis GEO (`GEOADD`/`GEOSEARCH`) para Fase 2**
+- [x] **Adiar Redis GEO (`GEOADD`/`GEOSEARCH`) para Fase 2** — decisão registada em `docs/01`/`docs/06`; implementação continua deferida.
   - Não está implementado na codebase e depende do *gate de hardware* (confirmar se o SDK da HD-D16 expõe GPS em tempo real).
   - No MVP, simplificar para `VehicleZone` + PostGIS.
 
-- [ ] **Remover referências a `OTP` e `pgBackRest`**
+- [x] **Remover referências a `OTP` e `pgBackRest`** — feito nos docs e no `.env.example` (verificar com grep em futuras edições).
   - O sistema já utiliza **Magic Link** e links de verificação/reset via Resend (sem `emailOTP`).
   - O sistema já adoptou **WAL-G** (não `pgBackRest`).
 
-- [ ] **Unificar o mecanismo de agendamento em BullMQ Job Schedulers**
-  - O código importa `ScheduleModule` (`@nestjs/schedule`), mas o `media-cleanup` já usa `queue.upsertJobScheduler` do BullMQ.
+- [x] **Unificar o mecanismo de agendamento em BullMQ Job Schedulers** — feito: sem `@nestjs/schedule` em uso; `media-cleanup` e `midnight-cleanup` usam `upsertJobScheduler` (tz Luanda), registado em `docs/01`/`docs/06`.
+  - O código importava `ScheduleModule` (`@nestjs/schedule`), mas o `media-cleanup` já usa `queue.upsertJobScheduler` do BullMQ.
   - Padronizar **apenas BullMQ Job Schedulers** no SD DT para evitar duas fontes de verdade de cron e execuções duplicadas ao escalar réplicas.
 
-- [ ] **Corrigir itens desactualizados do próprio SD DT**
+- [x] **Corrigir itens desactualizados do próprio SD DT** — feito na infra e nos docs (PG 17-3.5); manter vigilância em futuras edições do SD DT.
   - Actualizar `PostgreSQL 16 + PostGIS 3.4` para **`PostgreSQL 17 + PostGIS 3.5`**.
   - Alinhar `cleanup (03:00)` no diagrama ASCII com as duas filas reais: `media-cleanup` (horária) e `midnight-cleanup` (03:00).
 
