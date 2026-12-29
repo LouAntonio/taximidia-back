@@ -204,12 +204,12 @@ async function main() {
 		update: {
 			status: 'ASSIGNED',
 			organizationId: fleetOrg.id,
-			carrier: 'Unitel',
+			carrier: 'UNITEL',
 		},
 		create: {
 			id: generateUuidV7(),
 			iccid: '8935010000000000001',
-			carrier: 'Unitel',
+			carrier: 'UNITEL',
 			status: 'ASSIGNED',
 			organizationId: fleetOrg.id,
 		},
@@ -221,14 +221,16 @@ async function main() {
 			latitude: -8.8383,
 			longitude: 13.2344,
 			organizationId: fleetOrg.id,
-			simCardId: simCard.id,
+			fleetCode: 'TX-001',
+			routeLabel: 'Baixa - Talatona',
 		},
 		create: {
 			id: generateUuidV7(),
 			licensePlate: 'LD-00-AA',
+			fleetCode: 'TX-001',
+			routeLabel: 'Baixa - Talatona',
 			status: 'ACTIVE',
 			organizationId: fleetOrg.id,
-			simCardId: simCard.id,
 			latitude: -8.8383,
 			longitude: 13.2344,
 			lastSeenAt: new Date(),
@@ -254,13 +256,20 @@ async function main() {
 
 	await prisma.screen.upsert({
 		where: { vehicleId: vehicle.id },
-		update: { status: 'ONLINE', lastHeartbeatAt: new Date() },
+		update: {
+			status: 'ONLINE',
+			lastHeartbeatAt: new Date(),
+			simCardId: simCard.id,
+			hasGps: true,
+		},
 		create: {
 			id: generateUuidV7(),
 			deviceCode: 'HUIDU-DEMO-001',
 			model: 'Huidu HD-D16',
 			status: 'ONLINE',
 			vehicleId: vehicle.id,
+			simCardId: simCard.id,
+			hasGps: true,
 			lastHeartbeatAt: new Date(),
 		},
 	});

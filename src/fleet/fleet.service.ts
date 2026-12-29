@@ -7,6 +7,7 @@ import {
 import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { AuditService } from '../audit/audit.service.js';
 import { withPrismaErrors } from '../common/prisma-errors.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
 	CreateScreenInput,
@@ -22,6 +23,76 @@ import type {
 } from './fleet.schemas.js';
 
 type FleetResource = 'vehicles' | 'screens' | 'simCards';
+
+/**
+ * Projecção pública do ecrã: `authTokenHash` nunca é seleccionado, logo nunca
+ * pode aparecer numa resposta HTTP (listas, detalhes, mutações e bundles).
+ */
+const SCREEN_PUBLIC_SELECT: Prisma.ScreenSelect = {
+	id: true,
+	deviceCode: true,
+	model: true,
+	firmware: true,
+	status: true,
+	vehicleId: true,
+	simCardId: true,
+	width: true,
+	height: true,
+	hasGps: true,
+	lastHeartbeatAt: true,
+	lastSyncAt: true,
+	lastError: true,
+	freeStorageMb: true,
+	brightness: true,
+	temperatureC: true,
+	installedAt: true,
+	notes: true,
+	createdAt: true,
+	updatedAt: true,
+	deletedAt: true,
+};
+
+const SIM_PUBLIC_SELECT: Prisma.SimCardSelect = {
+	id: true,
+	iccid: true,
+	phoneNumber: true,
+	carrier: true,
+	status: true,
+	organizationId: true,
+	planName: true,
+	monthlyDataLimitMb: true,
+	dataUsedMb: true,
+	planExpiresAt: true,
+	lastTopUpAt: true,
+	monthlyCostCents: true,
+	notes: true,
+	createdAt: true,
+	updatedAt: true,
+	deletedAt: true,
+};
+
+const VEHICLE_BASIC_SELECT: Prisma.VehicleSelect = {
+	id: true,
+	licensePlate: true,
+	fleetCode: true,
+	status: true,
+	organizationId: true,
+};
+
+const SIM_CARRIERS = ['UNITEL', 'AFRICELL', 'MOVICEL', 'OTHER'] as const;
+
+function toDate(value: string | null | undefined): Date | null | undefined {
+	if (value === undefined) return undefined;
+	if (value === null) return null;
+	return new Date(value);
+}
+
+function normalizeCode(
+	value: string | null | undefined,
+): string | null | undefined {
+	if (value === undefined || value === null) return value;
+	return value.trim().toUpperCase();
+}
 
 @Injectable()
 export class FleetService {
@@ -74,6 +145,21 @@ export class FleetService {
 		return [orgId];
 	}
 
+	/**
+	 * `driverPhone` é dado pessoal operacional: só staff de frota e membros
+	 * da própria organização parceira o vêem. Chamadas internas sem sessão
+	 * (mutações de staff) mantêm o campo.
+	 */
+	private canSeeDriverPhone(
+		session: UserSession | undefined,
+		orgIds: string[] | undefined,
+	): boolean {
+		if (!session) return true;
+		const role = String((session.user as { role?: string }).role ?? 'USER');
+		if (role === 'ADMIN' || role === 'FLEET_MANAGER') return true;
+		return Array.isArray(orgIds) && orgIds.length > 0;
+	}
+
 	private async requirePartnerOrganization(organizationId: string) {
 		const organization = await this.prisma.organization.findFirst({
 			where: { id: organizationId, deletedAt: null },
@@ -106,7 +192,7 @@ export class FleetService {
 
 	async findAllVehicles(session: UserSession, query: ListVehiclesQuery = {}) {
 		const orgIds = await this.orgScope(session, 'vehicles');
-		return this.prisma.vehicle.findMany({
+		const vehicles = await this.prisma.vehicle.findMany({
 			where: {
 				deletedAt: null,
 				...(orgIds
@@ -117,28 +203,28 @@ export class FleetService {
 				...(query.status ? { status: query.status } : {}),
 				...(query.search
 					? {
-							licensePlate: {
-								contains: query.search,
-								mode: 'insensitive' as const,
-							},
+							OR: [
+								{
+									licensePlate: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+								{
+									fleetCode: {
+										contains: query.search,
+										mode: 'insensitive' as const,
+									},
+								},
+							],
 						}
 					: {}),
 			},
 			include: {
-				simCard: {
-					select: {
-						id: true,
-						iccid: true,
-						carrier: true,
-						status: true,
-					},
-				},
 				screen: {
 					select: {
-						id: true,
-						deviceCode: true,
-						model: true,
-						status: true,
+						...SCREEN_PUBLIC_SELECT,
+						simCard: { select: SIM_PUBLIC_SELECT },
 					},
 				},
 				zones: {
@@ -149,6 +235,8 @@ export class FleetService {
 			},
 			orderBy: { licensePlate: 'asc' },
 		});
+		if (this.canSeeDriverPhone(session, orgIds)) return vehicles;
+		return vehicles.map((vehicle) => ({ ...vehicle, driverPhone: null }));
 	}
 
 	async findOneVehicle(id: string, session?: UserSession) {
@@ -160,8 +248,12 @@ export class FleetService {
 				...(orgIds ? { organizationId: { in: orgIds } } : {}),
 			},
 			include: {
-				simCard: true,
-				screen: true,
+				screen: {
+					select: {
+						...SCREEN_PUBLIC_SELECT,
+						simCard: { select: SIM_PUBLIC_SELECT },
+					},
+				},
 				zones: {
 					include: {
 						zone: { select: { id: true, name: true, slug: true } },
@@ -170,6 +262,9 @@ export class FleetService {
 			},
 		});
 		if (!vehicle) throw new NotFoundException('Viatura não encontrada');
+		if (!this.canSeeDriverPhone(session, orgIds)) {
+			return { ...vehicle, driverPhone: null };
+		}
 		return vehicle;
 	}
 
@@ -181,32 +276,27 @@ export class FleetService {
 		const orgId = input.organizationId ?? organizationId;
 		if (!orgId) {
 			throw new BadRequestException(
-				'organizationId � obrigat�rio para registar uma viatura',
+				'organizationId é obrigatório para registar uma viatura',
 			);
 		}
 		await this.requirePartnerOrganization(orgId);
-		if (input.simCardId) {
-			const sim = await this.prisma.simCard.findFirst({
-				where: { id: input.simCardId, deletedAt: null },
-				select: { id: true, organizationId: true },
-			});
-			if (!sim) throw new NotFoundException('SIM n�o encontrado');
-			if (sim.organizationId && sim.organizationId !== orgId) {
-				throw new BadRequestException(
-					'O SIM pertence a outra organiza��o',
-				);
-			}
-		}
 
 		const vehicle = await withPrismaErrors(() =>
 			this.prisma.$transaction(async (tx) => {
 				const created = await tx.vehicle.create({
 					data: {
 						id: undefined,
-						licensePlate: input.licensePlate,
+						licensePlate: normalizeCode(
+							input.licensePlate,
+						) as string,
+						fleetCode: normalizeCode(input.fleetCode) ?? null,
 						status: input.status,
 						organizationId: orgId,
-						simCardId: input.simCardId ?? null,
+						routeLabel: input.routeLabel ?? null,
+						driverName: input.driverName ?? null,
+						driverPhone: input.driverPhone ?? null,
+						installedAt: toDate(input.installedAt) ?? null,
+						notes: input.notes ?? null,
 						latitude: input.latitude,
 						longitude: input.longitude,
 						lastSeenAt:
@@ -219,7 +309,7 @@ export class FleetService {
 					});
 					if (count !== input.zoneIds.length) {
 						throw new NotFoundException(
-							'Uma ou mais zonas n�o existem',
+							'Uma ou mais zonas não existem',
 						);
 					}
 					await tx.vehicleZone.createMany({
@@ -227,12 +317,6 @@ export class FleetService {
 							vehicleId: created.id,
 							zoneId,
 						})),
-					});
-				}
-				if (input.simCardId) {
-					await tx.simCard.update({
-						where: { id: input.simCardId },
-						data: { organizationId: orgId },
 					});
 				}
 				return created;
@@ -272,18 +356,34 @@ export class FleetService {
 				const simCard = await tx.simCard.create({
 					data: {
 						iccid: input.simCard.iccid,
-						phoneNumber: input.simCard.phoneNumber,
-						carrier: input.simCard.carrier,
+						phoneNumber: input.simCard.phoneNumber ?? null,
+						carrier: input.simCard.carrier ?? null,
 						status: input.simCard.status,
 						organizationId: input.organizationId,
+						planName: input.simCard.planName ?? null,
+						monthlyDataLimitMb:
+							input.simCard.monthlyDataLimitMb ?? null,
+						planExpiresAt:
+							toDate(input.simCard.planExpiresAt) ?? null,
+						lastTopUpAt: toDate(input.simCard.lastTopUpAt) ?? null,
+						monthlyCostCents:
+							input.simCard.monthlyCostCents ?? null,
+						notes: input.simCard.notes ?? null,
 					},
 				});
 				const created = await tx.vehicle.create({
 					data: {
-						licensePlate: input.licensePlate,
+						licensePlate: normalizeCode(
+							input.licensePlate,
+						) as string,
+						fleetCode: normalizeCode(input.fleetCode) ?? null,
 						status: input.status,
 						organizationId: input.organizationId,
-						simCardId: simCard.id,
+						routeLabel: input.routeLabel ?? null,
+						driverName: input.driverName ?? null,
+						driverPhone: input.driverPhone ?? null,
+						installedAt: toDate(input.installedAt) ?? null,
+						notes: input.notes ?? null,
 						latitude: input.latitude,
 						longitude: input.longitude,
 						lastSeenAt:
@@ -297,7 +397,12 @@ export class FleetService {
 						firmware: input.screen.firmware,
 						status: input.screen.status,
 						vehicleId: created.id,
+						simCardId: simCard.id,
+						width: input.screen.width,
+						height: input.screen.height,
+						hasGps: input.screen.hasGps,
 					},
+					select: SCREEN_PUBLIC_SELECT,
 				});
 				if (input.zoneIds?.length) {
 					await tx.vehicleZone.createMany({
@@ -340,46 +445,29 @@ export class FleetService {
 			fields.organizationId !== undefined
 				? fields.organizationId
 				: existing.organizationId;
-		if (input.simCardId) {
-			const sim = await this.prisma.simCard.findFirst({
-				where: { id: input.simCardId, deletedAt: null },
-				select: { id: true, organizationId: true },
-			});
-			if (!sim) throw new NotFoundException('SIM não encontrado');
-			if (
-				sim.organizationId &&
-				targetOrganizationId &&
-				sim.organizationId !== targetOrganizationId
-			) {
-				throw new BadRequestException(
-					'O SIM pertence a outra organização',
-				);
-			}
+		const data: Prisma.VehicleUpdateInput = {
+			...fields,
+			installedAt: toDate(fields.installedAt) as never,
+		};
+		if (fields.licensePlate !== undefined) {
+			data.licensePlate = normalizeCode(fields.licensePlate) as string;
 		}
+		if (fields.fleetCode !== undefined) {
+			data.fleetCode = normalizeCode(fields.fleetCode) as never;
+		}
+		if (fields.installedAt === undefined) delete data.installedAt;
 		const vehicle = await withPrismaErrors(() =>
 			this.prisma.$transaction(async (tx) => {
 				const updated = await tx.vehicle.update({
 					where: { id },
 					data: {
-						...fields,
+						...data,
 						...(input.latitude !== undefined ||
 						input.longitude !== undefined
 							? { lastSeenAt: new Date() }
 							: {}),
 					},
 				});
-				const linkedSimId = Object.prototype.hasOwnProperty.call(
-					input,
-					'simCardId',
-				)
-					? input.simCardId
-					: existing.simCardId;
-				if (linkedSimId && fields.organizationId !== undefined) {
-					await tx.simCard.update({
-						where: { id: linkedSimId },
-						data: { organizationId: fields.organizationId },
-					});
-				}
 				if (zoneIds) {
 					await tx.vehicleZone.deleteMany({
 						where: { vehicleId: id },
@@ -464,7 +552,8 @@ export class FleetService {
 		const existing = await this.findOneVehicle(id);
 		await this.prisma.$transaction(async (tx) => {
 			await tx.vehicleZone.deleteMany({ where: { vehicleId: id } });
-			// Liberta deviceCode e vehicleId do ecrã sem apagar o seu histórico.
+			// Liberta deviceCode e vehicleId do ecrã sem apagar o seu histórico
+			// nem o SIM que continua associado ao ecrã.
 			await tx.screen.updateMany({
 				where: { vehicleId: id },
 				data: {
@@ -483,7 +572,9 @@ export class FleetService {
 				data: {
 					deletedAt: new Date(),
 					licensePlate: `${existing.licensePlate}:deleted:${id}`,
-					simCardId: null,
+					...(existing.fleetCode
+						? { fleetCode: `${existing.fleetCode}:deleted:${id}` }
+						: {}),
 				},
 			});
 		});
@@ -493,12 +584,26 @@ export class FleetService {
 			action: 'vehicle.softDelete',
 			targetType: 'Vehicle',
 			targetId: id,
-			metadata: { releasedPlate: existing.licensePlate },
+			metadata: {
+				releasedPlate: existing.licensePlate,
+				...(existing.fleetCode
+					? { releasedFleetCode: existing.fleetCode }
+					: {}),
+			},
 		});
 	}
 
 	async findAllSimCards(session: UserSession, query: ListSimCardsQuery = {}) {
 		const orgIds = await this.orgScope(session, 'simCards');
+		const searchCarrier = query.search
+			? (SIM_CARRIERS as readonly string[]).includes(
+					query.search.trim().toUpperCase(),
+				)
+				? (query.search
+						.trim()
+						.toUpperCase() as (typeof SIM_CARRIERS)[number])
+				: undefined
+			: undefined;
 		return this.prisma.simCard.findMany({
 			where: {
 				deletedAt: null,
@@ -508,6 +613,7 @@ export class FleetService {
 						? { organizationId: query.organizationId }
 						: {}),
 				...(query.status ? { status: query.status } : {}),
+				...(query.carrier ? { carrier: query.carrier } : {}),
 				...(query.search
 					? {
 							OR: [
@@ -524,11 +630,14 @@ export class FleetService {
 									},
 								},
 								{
-									carrier: {
+									planName: {
 										contains: query.search,
 										mode: 'insensitive' as const,
 									},
 								},
+								...(searchCarrier
+									? [{ carrier: searchCarrier }]
+									: []),
 							],
 						}
 					: {}),
@@ -549,12 +658,10 @@ export class FleetService {
 				organization: {
 					select: { id: true, name: true, slug: true, type: true },
 				},
-				vehicle: {
+				screen: {
 					select: {
-						id: true,
-						licensePlate: true,
-						status: true,
-						organizationId: true,
+						...SCREEN_PUBLIC_SELECT,
+						vehicle: { select: VEHICLE_BASIC_SELECT },
 					},
 				},
 			},
@@ -582,10 +689,17 @@ export class FleetService {
 			this.prisma.simCard.create({
 				data: {
 					iccid: input.iccid,
-					phoneNumber: input.phoneNumber,
-					carrier: input.carrier,
+					phoneNumber: input.phoneNumber ?? null,
+					carrier: input.carrier ?? null,
 					status: input.status,
 					organizationId: orgId ?? null,
+					planName: input.planName ?? null,
+					monthlyDataLimitMb: input.monthlyDataLimitMb ?? null,
+					dataUsedMb: input.dataUsedMb,
+					planExpiresAt: toDate(input.planExpiresAt) ?? null,
+					lastTopUpAt: toDate(input.lastTopUpAt) ?? null,
+					monthlyCostCents: input.monthlyCostCents ?? null,
+					notes: input.notes ?? null,
 				},
 			}),
 		);
@@ -609,8 +723,15 @@ export class FleetService {
 			where: { id, deletedAt: null },
 		});
 		if (!existing) throw new NotFoundException('SIM não encontrado');
+		const data: Prisma.SimCardUpdateInput = {
+			...input,
+			planExpiresAt: toDate(input.planExpiresAt) as never,
+			lastTopUpAt: toDate(input.lastTopUpAt) as never,
+		};
+		if (input.planExpiresAt === undefined) delete data.planExpiresAt;
+		if (input.lastTopUpAt === undefined) delete data.lastTopUpAt;
 		const sim = await withPrismaErrors(() =>
-			this.prisma.simCard.update({ where: { id }, data: input }),
+			this.prisma.simCard.update({ where: { id }, data }),
 		);
 		await this.audit.record({
 			actorUserId,
@@ -629,7 +750,7 @@ export class FleetService {
 		});
 		if (!existing) throw new NotFoundException('SIM não encontrado');
 		await this.prisma.$transaction(async (tx) => {
-			await tx.vehicle.updateMany({
+			await tx.screen.updateMany({
 				where: { simCardId: id },
 				data: { simCardId: null },
 			});
@@ -689,6 +810,11 @@ export class FleetService {
 						}
 					: {}),
 			},
+			select: {
+				...SCREEN_PUBLIC_SELECT,
+				simCard: { select: SIM_PUBLIC_SELECT },
+				vehicle: { select: VEHICLE_BASIC_SELECT },
+			},
 			orderBy: { deviceCode: 'asc' },
 		});
 	}
@@ -703,27 +829,33 @@ export class FleetService {
 					? { vehicle: { organizationId: { in: orgIds } } }
 					: {}),
 			},
-			include: {
-				vehicle: {
-					select: {
-						id: true,
-						licensePlate: true,
-						status: true,
-						organizationId: true,
-						simCard: {
-							select: {
-								id: true,
-								iccid: true,
-								phoneNumber: true,
-								status: true,
-							},
-						},
-					},
-				},
+			select: {
+				...SCREEN_PUBLIC_SELECT,
+				simCard: { select: SIM_PUBLIC_SELECT },
+				vehicle: { select: VEHICLE_BASIC_SELECT },
 			},
 		});
 		if (!screen) throw new NotFoundException('Ecrã não encontrado');
 		return screen;
+	}
+
+	private async assertSimUsable(
+		simCardId: string | null | undefined,
+		organizationId: string | null | undefined,
+	) {
+		if (!simCardId) return;
+		const sim = await this.prisma.simCard.findFirst({
+			where: { id: simCardId, deletedAt: null },
+			select: { id: true, organizationId: true },
+		});
+		if (!sim) throw new NotFoundException('SIM não encontrado');
+		if (
+			sim.organizationId &&
+			organizationId &&
+			sim.organizationId !== organizationId
+		) {
+			throw new BadRequestException('O SIM pertence a outra organização');
+		}
 	}
 
 	async createScreen(input: CreateScreenInput, actorUserId: string) {
@@ -741,8 +873,30 @@ export class FleetService {
 				'Viatura já possui um ecrã associado',
 			);
 		}
+		await this.assertSimUsable(input.simCardId, vehicle.organizationId);
 		const screen = await withPrismaErrors(() =>
-			this.prisma.screen.create({ data: input }),
+			this.prisma.screen.create({
+				data: {
+					deviceCode: input.deviceCode,
+					vehicleId: input.vehicleId,
+					simCardId: input.simCardId ?? null,
+					model: input.model,
+					firmware: input.firmware,
+					status: input.status,
+					width: input.width,
+					height: input.height,
+					hasGps: input.hasGps,
+					brightness: input.brightness,
+					temperatureC: input.temperatureC,
+					freeStorageMb: input.freeStorageMb,
+					installedAt: toDate(input.installedAt) ?? null,
+					notes: input.notes,
+				},
+				select: {
+					...SCREEN_PUBLIC_SELECT,
+					simCard: { select: SIM_PUBLIC_SELECT },
+				},
+			}),
 		);
 		await this.audit.record({
 			actorUserId,
@@ -753,6 +907,7 @@ export class FleetService {
 			metadata: {
 				deviceCode: screen.deviceCode,
 				vehicleId: screen.vehicleId,
+				...(input.simCardId ? { simCardId: input.simCardId } : {}),
 			},
 		});
 		return screen;
@@ -765,13 +920,50 @@ export class FleetService {
 	) {
 		const existing = await this.prisma.screen.findFirst({
 			where: { id, deletedAt: null },
+			select: {
+				id: true,
+				vehicle: { select: { organizationId: true } },
+			},
 		});
 		if (!existing) throw new NotFoundException('Ecrã não encontrado');
+		await this.assertSimUsable(
+			input.simCardId,
+			existing.vehicle?.organizationId,
+		);
+		const data: Prisma.ScreenUpdateInput = {};
+		if (input.deviceCode !== undefined) data.deviceCode = input.deviceCode;
+		if (input.simCardId !== undefined) {
+			data.simCard = input.simCardId
+				? { connect: { id: input.simCardId } }
+				: { disconnect: true };
+		}
+		if (input.model !== undefined) data.model = input.model;
+		if (input.firmware !== undefined) data.firmware = input.firmware;
+		if (input.status !== undefined) data.status = input.status;
+		if (input.width !== undefined) data.width = input.width;
+		if (input.height !== undefined) data.height = input.height;
+		if (input.hasGps !== undefined) data.hasGps = input.hasGps;
+		if (input.brightness !== undefined) data.brightness = input.brightness;
+		if (input.temperatureC !== undefined)
+			data.temperatureC = input.temperatureC;
+		if (input.freeStorageMb !== undefined)
+			data.freeStorageMb = input.freeStorageMb;
+		if (input.installedAt !== undefined)
+			data.installedAt = toDate(input.installedAt) as never;
+		if (input.notes !== undefined) data.notes = input.notes;
 		const screen = await withPrismaErrors(() =>
-			this.prisma.screen.update({ where: { id }, data: input }),
+			this.prisma.screen.update({
+				where: { id },
+				data,
+				select: {
+					...SCREEN_PUBLIC_SELECT,
+					simCard: { select: SIM_PUBLIC_SELECT },
+				},
+			}),
 		);
 		await this.audit.record({
 			actorUserId,
+			organizationId: existing.vehicle?.organizationId ?? null,
 			action: 'screen.update',
 			targetType: 'Screen',
 			targetId: id,
@@ -783,6 +975,11 @@ export class FleetService {
 	async softDeleteScreen(id: string, actorUserId: string): Promise<void> {
 		const existing = await this.prisma.screen.findFirst({
 			where: { id, deletedAt: null },
+			select: {
+				id: true,
+				deviceCode: true,
+				vehicle: { select: { organizationId: true } },
+			},
 		});
 		if (!existing) throw new NotFoundException('Ecrã não encontrado');
 		await this.prisma.screen.update({
@@ -791,10 +988,12 @@ export class FleetService {
 				deletedAt: new Date(),
 				deviceCode: `${existing.deviceCode}:deleted:${id}`,
 				vehicleId: null,
+				simCardId: null,
 			},
 		});
 		await this.audit.record({
 			actorUserId,
+			organizationId: existing.vehicle?.organizationId ?? null,
 			action: 'screen.softDelete',
 			targetType: 'Screen',
 			targetId: id,
