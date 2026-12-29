@@ -1134,7 +1134,7 @@ export class FleetService {
 			where: { id: screenId, deletedAt: null },
 			select: { id: true, deviceCode: true, vehicleId: true, vehicle: { select: { organizationId: true } } },
 		});
-		if (!screen) throw new NotFoundException('Ecr? n?o encontrado');
+		if (!screen) throw new NotFoundException('Ecrã não encontrado');
 		const token = randomBytes(32).toString('hex');
 		const authTokenHash = createHash('sha256').update(token).digest('hex');
 		await this.prisma.screen.update({ where: { id: screenId }, data: { authTokenHash } });
@@ -1155,14 +1155,14 @@ export class FleetService {
 			select: { id: true, deviceCode: true, vehicleId: true, authTokenHash: true },
 		});
 		if (!screen || !screen.authTokenHash) {
-			throw new ForbiddenException('Credenciais de dispositivo inv?lidas');
+			throw new ForbiddenException('Credenciais de dispositivo inválidas');
 		}
 		const hash = createHash('sha256').update(input.token).digest('hex');
 		if (hash !== screen.authTokenHash) {
-			throw new ForbiddenException('Credenciais de dispositivo inv?lidas');
+			throw new ForbiddenException('Credenciais de dispositivo inválidas');
 		}
 		if (!screen.vehicleId) {
-			throw new BadRequestException('Ecr? sem viatura associada');
+			throw new BadRequestException('Ecrã sem viatura associada');
 		}
 		const recordedAt = toDate(input.recordedAt) ?? new Date();
 		const last = await this.prisma.gpsPosition.findFirst({
