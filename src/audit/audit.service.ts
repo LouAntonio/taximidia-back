@@ -79,9 +79,8 @@ export class AuditService {
 				select: { id: true },
 			});
 			if (membership) {
-				return {
-					OR: [this.organizationWhere(query.organizationId), own],
-				};
+				// Apenas actividade da organização; "A minha actividade" (mine) cobre as pessoais.
+				return this.organizationWhere(query.organizationId);
 			}
 		}
 
