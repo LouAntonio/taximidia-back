@@ -8,8 +8,10 @@ import type { ConfigService } from '@nestjs/config';
 import { AuditService } from '../audit/audit.service.js';
 import { requestIdStorage } from '../common/request-context.js';
 import type { Env } from '../config/env.validation.js';
+import type { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QueuesService } from '../queues/queues.service.js';
+import type { SettingsService } from '../settings/settings.service.js';
 import { MediaService } from './media.service.js';
 import { R2StorageService } from './r2.storage.js';
 
@@ -56,6 +58,7 @@ describe('MediaService', () => {
 	};
 	let queues: { enqueue: jest.Mock };
 	let audit: { record: jest.Mock };
+	let notifications: { createForUser: jest.Mock };
 
 	const uploadInput = {
 		filename: 'foto.jpg',
@@ -88,6 +91,7 @@ describe('MediaService', () => {
 				updateMany: jest.fn().mockResolvedValue({ count: 1 }),
 				delete: jest.fn().mockResolvedValue({}),
 				count: jest.fn().mockResolvedValue(0),
+				groupBy: jest.fn().mockResolvedValue([]),
 			},
 			campaignCreative: { count: jest.fn().mockResolvedValue(0) },
 			user: { findMany: jest.fn().mockResolvedValue([]) },
@@ -137,12 +141,22 @@ describe('MediaService', () => {
 					})[key],
 			),
 		};
+		const settings = {
+			getInt: jest.fn(async (_key: string, fallback: number) => fallback),
+		} as unknown as SettingsService;
+		notifications = {
+			createForUser: jest.fn().mockResolvedValue({}),
+		};
+		const notificationsService =
+			notifications as unknown as NotificationsService;
 		service = new MediaService(
 			prisma as unknown as PrismaService,
 			r2 as unknown as R2StorageService,
 			queues as unknown as QueuesService,
 			audit as unknown as AuditService,
 			config as unknown as ConfigService<Env, true>,
+			settings,
+			notificationsService,
 		);
 	});
 
@@ -368,7 +382,8 @@ describe('MediaService', () => {
 	it('MODERATOR lê globalmente mas não escreve cross-organização', async () => {
 		prisma.creative.findMany.mockResolvedValue([creativeRow()]);
 		const all = await service.findAll('MODERATOR');
-		expect(all).toHaveLength(1);
+		expect(all.items).toHaveLength(1);
+		expect(all.total).toBe(0);
 		expect(prisma.creative.findMany).toHaveBeenCalledWith(
 			expect.objectContaining({
 				where: { deletedAt: null },
@@ -390,6 +405,94 @@ describe('MediaService', () => {
 				},
 			}),
 		);
+	});
+
+	it('submitForReview envia criativo READY em rascunho para revisão', async () => {
+		prisma.creative.findFirst.mockResolvedValue(
+			creativeRow({ processingStatus: 'READY' }),
+		);
+		prisma.creative.update.mockResolvedValue(
+			creativeRow({
+				processingStatus: 'READY',
+				status: 'PENDING_REVIEW',
+			}),
+		);
+		await service.submitForReview(CREATIVE_ID, 'u1', 'USER', ORG_ID);
+		expect(prisma.creative.update).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					status: 'PENDING_REVIEW',
+					rejectionReason: null,
+				}),
+			}),
+		);
+		expect(audit.record).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'creative.submittedForReview' }),
+		);
+	});
+
+	it('submitForReview bloqueia criativo ainda não processado', async () => {
+		prisma.creative.findFirst.mockResolvedValue(
+			creativeRow({ processingStatus: 'UPLOADING' }),
+		);
+		await expect(
+			service.submitForReview(CREATIVE_ID, 'u1', 'USER', ORG_ID),
+		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('reviewCreative aprova como MODERATOR e notifica o criador', async () => {
+		prisma.creative.findFirst.mockResolvedValue(
+			creativeRow({
+				processingStatus: 'READY',
+				status: 'PENDING_REVIEW',
+			}),
+		);
+		prisma.creative.update.mockResolvedValue(
+			creativeRow({ processingStatus: 'READY', status: 'APPROVED' }),
+		);
+		await service.reviewCreative(
+			CREATIVE_ID,
+			{ decision: 'APPROVED' },
+			'mod1',
+			'MODERATOR',
+			undefined,
+		);
+		expect(prisma.creative.update).toHaveBeenCalledWith(
+			expect.objectContaining({
+				data: expect.objectContaining({
+					status: 'APPROVED',
+					reviewedById: 'mod1',
+				}),
+			}),
+		);
+		expect(audit.record).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'creative.approved' }),
+		);
+		expect(notifications.createForUser).toHaveBeenCalledWith(
+			'u1',
+			expect.objectContaining({ type: 'CREATIVE_REVIEW' }),
+		);
+	});
+
+	it('reviewCreative rejeita sem motivo e bloqueia USER', async () => {
+		await expect(
+			service.reviewCreative(
+				CREATIVE_ID,
+				{ decision: 'REJECTED' },
+				'mod1',
+				'MODERATOR',
+				undefined,
+			),
+		).rejects.toBeInstanceOf(BadRequestException);
+		await expect(
+			service.reviewCreative(
+				CREATIVE_ID,
+				{ decision: 'APPROVED' },
+				'u1',
+				'USER',
+				ORG_ID,
+			),
+		).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
 	it('runCleanup sem R2 não toca na base de dados', async () => {

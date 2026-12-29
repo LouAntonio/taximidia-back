@@ -33,3 +33,41 @@ export const deleteManyCreativesSchema = z.object({
 });
 
 export type CreateUploadInput = z.infer<typeof createUploadSchema>;
+
+export const creativeStatusSchema = z.enum([
+	'DRAFT',
+	'PENDING_REVIEW',
+	'APPROVED',
+	'REJECTED',
+	'ARCHIVED',
+]);
+
+export const creativeProcessingStatusSchema = z.enum([
+	'UPLOADING',
+	'PROCESSING',
+	'READY',
+	'FAILED',
+]);
+
+export const listCreativesQuerySchema = z.object({
+	page: z.coerce.number().int().positive().default(1),
+	pageSize: z.coerce.number().int().positive().max(100).default(50),
+	status: creativeStatusSchema.optional(),
+	processingStatus: creativeProcessingStatusSchema.optional(),
+	organizationId: z.uuid().optional(),
+	search: z.string().trim().min(1).max(120).optional(),
+});
+
+export type ListCreativesQuery = z.infer<typeof listCreativesQuerySchema>;
+
+export const reviewCreativeSchema = z
+	.object({
+		decision: z.enum(['APPROVED', 'REJECTED']),
+		reason: z.string().trim().min(1).max(500).optional(),
+	})
+	.refine((value) => value.decision === 'APPROVED' || Boolean(value.reason), {
+		path: ['reason'],
+		message: 'O motivo é obrigatório ao rejeitar',
+	});
+
+export type ReviewCreativeInput = z.infer<typeof reviewCreativeSchema>;

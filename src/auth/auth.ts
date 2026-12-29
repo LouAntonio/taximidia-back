@@ -302,6 +302,18 @@ export function createAuth(
 							});
 						}
 					},
+					afterCreateOrganization: async ({ organization, user }) => {
+						await audit
+							?.record({
+								actorUserId: user.id,
+								organizationId: organization.id,
+								action: 'org.created',
+								targetType: 'Organization',
+								targetId: organization.id,
+								metadata: { type: organization.type },
+							})
+							.catch(() => undefined);
+					},
 					beforeAddMember: async ({ member, organization }) => {
 						if (
 							!isMemberRoleAllowedForOrganizationType(

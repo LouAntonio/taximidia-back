@@ -17,6 +17,7 @@ import { MediaModule } from './media/media.module.js';
 import { MaintenanceModule } from './maintenance/maintenance.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -66,6 +67,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 		// BullMQ (media-cleanup). Reintroduzir só com um @Cron real.
 		CommonModule,
 		AuditModule,
+		SettingsModule,
 		GeoModule,
 		ZonesModule,
 		FleetModule,

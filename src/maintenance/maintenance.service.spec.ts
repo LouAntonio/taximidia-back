@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { MaintenanceService } from './maintenance.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { SettingsService } from '../settings/settings.service.js';
 
 describe('MaintenanceService', () => {
 	it('remove sessões/verificações/convites expirados e notificações antigas', async () => {
@@ -31,7 +32,10 @@ describe('MaintenanceService', () => {
 			}),
 		} as unknown as ConfigService<any, true>;
 
-		const service = new MaintenanceService(prisma, config);
+		const settings = {
+			getInt: jest.fn(async (_key: string, fallback: number) => fallback),
+		} as unknown as SettingsService;
+		const service = new MaintenanceService(prisma, config, settings);
 		const now = new Date('2026-04-29T00:00:00Z');
 		const summary = await service.runCleanup(now);
 

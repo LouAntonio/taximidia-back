@@ -8,14 +8,19 @@ import {
 	HttpStatus,
 	Param,
 	Post,
+	Query,
 } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
 	createUploadSchema,
 	deleteManyCreativesSchema,
+	listCreativesQuerySchema,
+	reviewCreativeSchema,
 	uuidParamSchema,
 	type CreateUploadInput,
+	type ListCreativesQuery,
+	type ReviewCreativeInput,
 } from './media.schemas.js';
 import { MediaService } from './media.service.js';
 import { formatResponse } from '../common/response.util';
@@ -117,15 +122,64 @@ export class MediaController {
 	}
 
 	@Get('creatives')
-	findAll(@Session() session: UserSession) {
+	findAll(
+		@Query({ schema: listCreativesQuerySchema }) query: ListCreativesQuery,
+		@Session() session: UserSession,
+	) {
 		return formatResponse(
 			HttpStatus.OK,
 			true,
 			this.media.findAll(
 				String(session.user.role ?? 'USER'),
 				session.session?.activeOrganizationId,
+				query,
 			),
 			'Creatives encontrados',
+		);
+	}
+
+	@Post('creatives/:id/submit-review')
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	@HttpCode(HttpStatus.OK)
+	submitForReview(
+		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.submitForReview(
+				params.id,
+				session.user.id,
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			'Criativo submetido a revisão',
+		);
+	}
+
+	@Post('creatives/:id/review')
+	@Roles(['ADMIN', 'MODERATOR'])
+	@Throttle({ default: { ttl: 60_000, limit: 20 } })
+	@HttpCode(HttpStatus.OK)
+	reviewCreative(
+		@Param({ schema: uuidParamSchema }) params: { id: string },
+		@Body({ schema: reviewCreativeSchema }) body: ReviewCreativeInput,
+		@Session() session: UserSession,
+	) {
+		return formatResponse(
+			HttpStatus.OK,
+			true,
+			this.media.reviewCreative(
+				params.id,
+				body,
+				session.user.id,
+				String(session.user.role ?? 'USER'),
+				session.session?.activeOrganizationId,
+			),
+			body.decision === 'APPROVED'
+				? 'Criativo aprovado'
+				: 'Criativo rejeitado',
 		);
 	}
 

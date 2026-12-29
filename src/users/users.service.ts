@@ -129,6 +129,13 @@ export class UsersService {
 		await this.audit
 			.record({
 				actorUserId,
+				// Acções de utilizador ligadas a uma organização (convites,
+				// sair da org, troca de org activa) trazem-na em metadata;
+				// propagá-la para a coluna permite o rastreio por org.
+				organizationId:
+					typeof metadata?.organizationId === 'string'
+						? metadata.organizationId
+						: null,
 				action,
 				targetType: 'User',
 				targetId,
@@ -435,7 +442,16 @@ export class UsersService {
 		const result = await this.callAuth(() =>
 			this.auth.api.acceptInvitation({ body: { invitationId }, headers }),
 		);
-		await this.record('user.invitationAccepted', userId, invitationId);
+		const acceptedOrgId = (result as { organizationId?: unknown } | null)
+			?.organizationId;
+		await this.record(
+			'user.invitationAccepted',
+			userId,
+			invitationId,
+			typeof acceptedOrgId === 'string'
+				? { organizationId: acceptedOrgId }
+				: undefined,
+		);
 		return result;
 	}
 
@@ -445,10 +461,21 @@ export class UsersService {
 		headers: Headers,
 	) {
 		await this.requireUser(userId);
+		const invitation = await this.prisma.invitation.findUnique({
+			where: { id: invitationId },
+			select: { organizationId: true },
+		});
 		const result = await this.callAuth(() =>
 			this.auth.api.rejectInvitation({ body: { invitationId }, headers }),
 		);
-		await this.record('user.invitationRejected', userId, invitationId);
+		await this.record(
+			'user.invitationRejected',
+			userId,
+			invitationId,
+			invitation?.organizationId
+				? { organizationId: invitation.organizationId }
+				: undefined,
+		);
 		return result;
 	}
 
@@ -546,6 +573,7 @@ export class UsersService {
 			}),
 		);
 		await this.record('user.organizationLeft', userId, organizationId, {
+			organizationId,
 			role: member.role,
 		});
 		return result;
@@ -1136,6 +1164,14 @@ export class UsersService {
 							{ actorUserId: id },
 							{ targetType: 'User', targetId: id },
 						],
+					},
+					include: {
+						actor: {
+							select: { id: true, name: true, email: true },
+						},
+						organization: {
+							select: { id: true, name: true, type: true },
+						},
 					},
 					orderBy: { createdAt: 'desc' },
 					take: 20,

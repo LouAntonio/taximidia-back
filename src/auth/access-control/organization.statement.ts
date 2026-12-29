@@ -10,6 +10,7 @@ export const organizationStatement = {
 	payment: ['read', 'create'],
 	fleet: ['read', 'update'],
 	report: ['read'],
+	auditLog: ['read'],
 } as const;
 
 export const organizationAc = createAccessControl(organizationStatement);

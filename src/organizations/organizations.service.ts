@@ -86,6 +86,10 @@ export class OrganizationsService {
 		await this.audit
 			.record({
 				actorUserId,
+				// Todas as acções deste serviço têm como alvo a própria
+				// organização: gravar organizationId para o rastreio por
+				// organização não depender só do par targetType/targetId.
+				organizationId: targetId,
 				action,
 				targetType: 'Organization',
 				targetId,
@@ -1224,7 +1228,20 @@ export class OrganizationsService {
 				take: 20,
 			}),
 			this.prisma.auditLog.findMany({
-				where: { targetType: 'Organization', targetId: id },
+				where: {
+					OR: [
+						{ organizationId: id },
+						{ targetType: 'Organization', targetId: id },
+					],
+				},
+				include: {
+					actor: {
+						select: { id: true, name: true, email: true },
+					},
+					organization: {
+						select: { id: true, name: true, type: true },
+					},
+				},
 				orderBy: { createdAt: 'desc' },
 				take: 20,
 			}),

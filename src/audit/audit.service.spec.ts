@@ -48,4 +48,71 @@ describe('AuditService', () => {
 			plate: 'LD-1',
 		});
 	});
+
+	describe('list (scope por papel)', () => {
+		let findMany: jest.Mock;
+		let count: jest.Mock;
+		let memberFindFirst: jest.Mock;
+		let listService: AuditService;
+
+		const query = { page: 1, pageSize: 20 };
+
+		beforeEach(() => {
+			findMany = jest.fn().mockResolvedValue([]);
+			count = jest.fn().mockResolvedValue(0);
+			memberFindFirst = jest.fn().mockResolvedValue({ role: 'owner' });
+			listService = new AuditService({
+				auditLog: { create, findMany, count },
+				member: { findFirst: memberFindFirst },
+			} as unknown as PrismaService);
+		});
+
+		it('ADMIN sem filtro de org lista tudo', async () => {
+			await listService.list({ userId: 'a1', role: 'ADMIN' }, query);
+			expect(findMany.mock.calls[0][0].where).toEqual({ AND: [{}] });
+		});
+
+		it('USER por omissão só vê as próprias acções', async () => {
+			await listService.list({ userId: 'u1', role: 'USER' }, query);
+			expect(findMany.mock.calls[0][0].where).toEqual({
+				AND: [{ actorUserId: 'u1' }],
+			});
+		});
+
+		it('owner da org vê a actividade completa da organização', async () => {
+			await listService.list(
+				{ userId: 'u1', role: 'USER' },
+				{
+					...query,
+					scope: 'organization',
+					organizationId: '019a0000-0000-7000-8000-0000000000aa',
+				},
+			);
+			const where = JSON.stringify(findMany.mock.calls[0][0].where);
+			expect(where).toContain('019a0000-0000-7000-8000-0000000000aa');
+			expect(where).toContain('Organization');
+			expect(where).toContain('u1');
+		});
+
+		it('MODERATOR vê o domínio de moderação', async () => {
+			await listService.list({ userId: 'm1', role: 'MODERATOR' }, query);
+			const where = JSON.stringify(findMany.mock.calls[0][0].where);
+			expect(where).toContain('Creative');
+			expect(where).toContain('creative.');
+		});
+
+		it('remove chaves sensíveis dos metadata apresentados', async () => {
+			findMany.mockResolvedValue([
+				{
+					id: 'x1',
+					metadata: { previousEmail: 'a@b.ao', keep: 1 },
+				},
+			]);
+			const result = await listService.list(
+				{ userId: 'a1', role: 'ADMIN' },
+				query,
+			);
+			expect(result.items[0].metadata).toEqual({ keep: 1 });
+		});
+	});
 });

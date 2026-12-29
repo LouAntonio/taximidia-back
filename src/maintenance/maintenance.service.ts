@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 export type MaintenanceCleanupSummary = {
 	sessionsDeleted: number;
@@ -16,16 +17,21 @@ export class MaintenanceService {
 	constructor(
 		private readonly prisma: PrismaService,
 		private readonly config: ConfigService<Env, true>,
+		private readonly settings: SettingsService,
 	) {}
 
 	async runCleanup(now = new Date()): Promise<MaintenanceCleanupSummary> {
-		const readRetentionDays = this.config.get(
-			'NOTIFICATION_READ_RETENTION_DAYS',
-			{ infer: true },
+		const readRetentionDays = await this.settings.getInt(
+			'maintenance.notificationReadRetentionDays',
+			this.config.get('NOTIFICATION_READ_RETENTION_DAYS', {
+				infer: true,
+			}),
 		);
-		const unreadRetentionDays = this.config.get(
-			'NOTIFICATION_UNREAD_RETENTION_DAYS',
-			{ infer: true },
+		const unreadRetentionDays = await this.settings.getInt(
+			'maintenance.notificationUnreadRetentionDays',
+			this.config.get('NOTIFICATION_UNREAD_RETENTION_DAYS', {
+				infer: true,
+			}),
 		);
 
 		const readCutoff = new Date(now);

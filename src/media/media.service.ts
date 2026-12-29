@@ -21,7 +21,11 @@ import {
 	MEDIA_HEIGHT,
 	MEDIA_WIDTH,
 	type CreateUploadInput,
+	type ListCreativesQuery,
+	type ReviewCreativeInput,
 } from './media.schemas.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { R2StorageService, type R2BucketKind } from './r2.storage.js';
 
 const EXTENSION_BY_MIME: Record<string, string> = {
@@ -45,6 +49,8 @@ const CREATIVE_READ_ROLES = new Set(['ADMIN', 'MODERATOR']);
  * organização ADVERTISER com papel de membro de escrita.
  */
 const CREATIVE_WRITE_ROLES = new Set(['ADMIN']);
+/** Aprovar/rejeitar criativos: papéis com `creative: review/reject` globais. */
+const CREATIVE_REVIEW_ROLES = new Set(['ADMIN', 'MODERATOR']);
 const MEDIA_BLOCKED_ROLES = new Set(['FLEET_MANAGER', 'FINANCE']);
 const WRITE_ROLES = new Set(['owner', 'admin', 'campaign_manager']);
 
@@ -86,6 +92,8 @@ export class MediaService {
 		private readonly queues: QueuesService,
 		private readonly audit: AuditService,
 		private readonly config: ConfigService<Env, true>,
+		private readonly settings: SettingsService,
+		private readonly notifications: NotificationsService,
 	) {}
 
 	private assertR2(): void {
@@ -167,6 +175,9 @@ export class MediaService {
 	) {
 		const creative = await this.prisma.creative.findFirst({
 			where: { id, deletedAt: null },
+			include: {
+				organization: { select: { name: true, type: true } },
+			},
 		});
 		if (!creative) throw new NotFoundException('Criativo não encontrado');
 		this.assertAccess(creative, role, organizationId);
@@ -306,6 +317,16 @@ export class MediaService {
 				rawKey,
 				input.mimeType,
 			);
+			await this.audit
+				.record({
+					actorUserId,
+					organizationId,
+					action: 'creative.created',
+					targetType: 'Creative',
+					targetId: creativeId,
+					metadata: { name: input.filename, type },
+				})
+				.catch(() => undefined);
 			return {
 				creativeId: creative.id,
 				uploadUrl: presigned.url,
@@ -443,27 +464,192 @@ export class MediaService {
 		});
 	}
 
-	async findAll(role: string, organizationId?: string | null) {
+	async findAll(
+		role: string,
+		organizationId?: string | null,
+		query: ListCreativesQuery = { page: 1, pageSize: 50 },
+	) {
 		const orgIds = CREATIVE_READ_ROLES.has(role)
 			? undefined
 			: organizationId
 				? [organizationId]
 				: [];
-		const creatives = await this.prisma.creative.findMany({
-			where: {
-				deletedAt: null,
-				...(orgIds ? { organizationId: { in: orgIds } } : {}),
-			},
-			orderBy: { createdAt: 'desc' },
-		});
-		return Promise.all(
-			creatives.map(async (creative) => this.present(creative)),
-		);
+		const baseWhere = {
+			deletedAt: null,
+			...(orgIds ? { organizationId: { in: orgIds } } : {}),
+			...(query.organizationId && CREATIVE_READ_ROLES.has(role)
+				? { organizationId: query.organizationId }
+				: {}),
+			...(query.search
+				? {
+						name: {
+							contains: query.search,
+							mode: 'insensitive' as const,
+						},
+					}
+				: {}),
+		};
+		const where = {
+			...baseWhere,
+			...(query.status ? { status: query.status } : {}),
+			...(query.processingStatus
+				? { processingStatus: query.processingStatus }
+				: {}),
+		};
+		const [creatives, total, groups] = await Promise.all([
+			this.prisma.creative.findMany({
+				where,
+				include: {
+					organization: { select: { name: true, type: true } },
+				},
+				orderBy: { createdAt: 'desc' },
+				skip: (query.page - 1) * query.pageSize,
+				take: query.pageSize,
+			}),
+			this.prisma.creative.count({ where }),
+			this.prisma.creative.groupBy({
+				by: ['status'],
+				where: baseWhere,
+				_count: { _all: true },
+			}),
+		]);
+		const statusCounts: Record<string, number> = {};
+		for (const group of groups) {
+			statusCounts[group.status] = group._count._all;
+		}
+		return {
+			items: await Promise.all(
+				creatives.map(async (creative) => this.present(creative)),
+			),
+			total,
+			page: query.page,
+			pageSize: query.pageSize,
+			totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+			statusCounts,
+		};
 	}
 
 	async findOne(id: string, role: string, organizationId?: string | null) {
 		const creative = await this.findAccessible(id, role, organizationId);
 		return this.present(creative);
+	}
+
+	/** Submete um rascunho/rejeitado pronto para revisão de moderação. */
+	async submitForReview(
+		id: string,
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	) {
+		await this.assertWriteAccess(actorUserId, role, organizationId);
+		const creative = await this.findAccessible(id, role, organizationId);
+		if (creative.status !== 'DRAFT' && creative.status !== 'REJECTED') {
+			throw new ConflictException(
+				'Apenas criativos em rascunho ou rejeitados podem ser submetidos a revisão',
+			);
+		}
+		if (creative.processingStatus !== 'READY') {
+			throw new BadRequestException(
+				'O criativo tem de estar processado antes de ser submetido a revisão',
+			);
+		}
+		const updated = await this.prisma.creative.update({
+			where: { id },
+			data: {
+				status: 'PENDING_REVIEW',
+				rejectionReason: null,
+				reviewedById: null,
+				reviewedAt: null,
+			},
+			include: {
+				organization: { select: { name: true, type: true } },
+			},
+		});
+		await this.audit
+			.record({
+				actorUserId,
+				organizationId: creative.organizationId,
+				action: 'creative.submittedForReview',
+				targetType: 'Creative',
+				targetId: id,
+				metadata: { name: creative.name },
+			})
+			.catch(() => undefined);
+		return this.present(updated);
+	}
+
+	/** Aprova ou rejeita um criativo em revisão (ADMIN/MODERATOR). */
+	async reviewCreative(
+		id: string,
+		input: ReviewCreativeInput,
+		actorUserId: string,
+		role: string,
+		organizationId?: string | null,
+	) {
+		if (!CREATIVE_REVIEW_ROLES.has(role)) {
+			throw new ForbiddenException(
+				'Sem permissão para moderar criativos',
+			);
+		}
+		const reason =
+			input.decision === 'REJECTED' ? input.reason?.trim() : undefined;
+		if (input.decision === 'REJECTED' && !reason) {
+			throw new BadRequestException('O motivo é obrigatório ao rejeitar');
+		}
+		const creative = await this.findAccessible(id, role, organizationId);
+		if (creative.status !== 'PENDING_REVIEW') {
+			throw new ConflictException(
+				'Apenas criativos em revisão podem ser aprovados ou rejeitados',
+			);
+		}
+		const now = new Date();
+		const updated = await this.prisma.creative.update({
+			where: { id },
+			data: {
+				status: input.decision,
+				reviewedById: actorUserId,
+				reviewedAt: now,
+				rejectionReason: input.decision === 'REJECTED' ? reason : null,
+				...(input.decision === 'APPROVED' ? { confirmedAt: now } : {}),
+			},
+			include: {
+				organization: { select: { name: true, type: true } },
+			},
+		});
+		await this.audit
+			.record({
+				actorUserId,
+				organizationId: creative.organizationId,
+				action:
+					input.decision === 'APPROVED'
+						? 'creative.approved'
+						: 'creative.rejected',
+				targetType: 'Creative',
+				targetId: id,
+				metadata: {
+					name: creative.name,
+					...(reason ? { reason } : {}),
+				},
+			})
+			.catch(() => undefined);
+		if (creative.createdById && creative.createdById !== actorUserId) {
+			await this.notifications
+				.createForUser(creative.createdById, {
+					type: 'CREATIVE_REVIEW',
+					title:
+						input.decision === 'APPROVED'
+							? 'Criativo aprovado'
+							: 'Criativo rejeitado',
+					body:
+						input.decision === 'APPROVED'
+							? `O criativo "${creative.name}" foi aprovado e pode ser usado em campanhas.`
+							: `O criativo "${creative.name}" foi rejeitado. Motivo: ${reason}`,
+					link: `/app/anunciante/criativos/${id}`,
+					organizationId: creative.organizationId,
+				})
+				.catch(() => undefined);
+		}
+		return this.present(updated);
 	}
 
 	/** Chaves a apagar, preservando objectos partilhados por deduplicação MD5. */
@@ -648,36 +834,60 @@ export class MediaService {
 		const now = Date.now();
 		const pendingCutoff = new Date(
 			now -
-				this.config.get('MEDIA_PENDING_TTL_HOURS', { infer: true }) *
+				(await this.settings.getInt(
+					'media.pendingTtlHours',
+					this.config.get('MEDIA_PENDING_TTL_HOURS', { infer: true }),
+				)) *
 					HOUR_MS,
 		);
 		const staleCutoff = new Date(
 			now -
-				this.config.get('MEDIA_PROCESSING_STALE_MINUTES', {
-					infer: true,
-				}) *
+				(await this.settings.getInt(
+					'media.processingStaleMinutes',
+					this.config.get('MEDIA_PROCESSING_STALE_MINUTES', {
+						infer: true,
+					}),
+				)) *
 					60_000,
 		);
 		const failedRawCutoff = new Date(
 			now -
-				this.config.get('MEDIA_FAILED_RAW_TTL_DAYS', { infer: true }) *
+				(await this.settings.getInt(
+					'media.failedRawTtlDays',
+					this.config.get('MEDIA_FAILED_RAW_TTL_DAYS', {
+						infer: true,
+					}),
+				)) *
 					DAY_MS,
 		);
 		const readyRawCutoff = new Date(
 			now -
-				this.config.get('MEDIA_RAW_RETENTION_DAYS', { infer: true }) *
+				(await this.settings.getInt(
+					'media.rawRetentionDays',
+					this.config.get('MEDIA_RAW_RETENTION_DAYS', {
+						infer: true,
+					}),
+				)) *
 					DAY_MS,
 		);
 		const deletedCutoff = new Date(
 			now -
-				this.config.get('MEDIA_DELETED_RETENTION_DAYS', {
-					infer: true,
-				}) *
+				(await this.settings.getInt(
+					'media.deletedRetentionDays',
+					this.config.get('MEDIA_DELETED_RETENTION_DAYS', {
+						infer: true,
+					}),
+				)) *
 					DAY_MS,
 		);
 		const orphanCutoff = new Date(
 			now -
-				this.config.get('MEDIA_ORPHAN_GRACE_HOURS', { infer: true }) *
+				(await this.settings.getInt(
+					'media.orphanGraceHours',
+					this.config.get('MEDIA_ORPHAN_GRACE_HOURS', {
+						infer: true,
+					}),
+				)) *
 					HOUR_MS,
 		);
 

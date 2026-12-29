@@ -172,6 +172,7 @@ model User {
 	reviewedPaymentProofs PaymentProof[] @relation("ProofReviewer")
 	auditLogs          AuditLog[]
 	notifications      Notification[]
+	platformSettings   PlatformSetting[] @relation("PlatformSettingUpdater")
 
 	@@index([deletedAt])
 	@@index([deletedAt, role])
@@ -670,6 +671,21 @@ model AuditLog {
 
 	@@index([organizationId, createdAt])
 	@@index([actorUserId, createdAt])
+	@@index([createdAt])
+	@@index([targetType, targetId])
+	@@index([action, createdAt])
+}
+
+// Definições operacionais da plataforma editáveis no painel admin.
+// Apenas valores não secretos: segredos/infra vivem no env e nunca aqui.
+model PlatformSetting {
+	key        String   @id
+	value      Json
+	updatedById String? @db.Uuid
+	createdAt  DateTime @default(now())
+	updatedAt  DateTime @default(now()) @updatedAt
+
+	updatedBy User? @relation("PlatformSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 // Append-only: histórico de comandos enviados ao Huidu Gateway.
