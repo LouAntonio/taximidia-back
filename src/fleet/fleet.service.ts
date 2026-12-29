@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import {
 	BadRequestException,
 	ForbiddenException,
@@ -17,6 +18,8 @@ import type {
 	ListScreensQuery,
 	ListSimCardsQuery,
 	ListVehiclesQuery,
+	TrackingQuery,
+	TrajectoryQuery,
 	UpdateScreenInput,
 	UpdateSimCardInput,
 	UpdateVehicleInput,
@@ -1002,5 +1005,187 @@ export class FleetService {
 			targetId: id,
 			metadata: { releasedDeviceCode: existing.deviceCode },
 		});
+	}
+
+	async listLiveTracking(session: UserSession, query: TrackingQuery) {
+		const orgIds = await this.orgScope(session, 'vehicles');
+		const where: Prisma.VehicleWhereInput = {
+			deletedAt: null,
+			...(orgIds
+				? { organizationId: { in: orgIds } }
+				: query.organizationId
+					? { organizationId: query.organizationId }
+					: {}),
+			...(query.status ? { status: query.status } : {}),
+			...(query.driver
+				? { driverName: { contains: query.driver, mode: 'insensitive' } }
+				: {}),
+			...(query.search
+				? {
+						OR: [
+							{ licensePlate: { contains: query.search, mode: 'insensitive' } },
+							{ fleetCode: { contains: query.search, mode: 'insensitive' } },
+							{ driverName: { contains: query.search, mode: 'insensitive' } },
+						],
+					}
+				: {}),
+		};
+		const vehicles = await this.prisma.vehicle.findMany({
+			where,
+			orderBy: [{ lastSeenAt: 'desc' }, { licensePlate: 'asc' }],
+			select: {
+				id: true,
+				licensePlate: true,
+				fleetCode: true,
+				status: true,
+				latitude: true,
+				longitude: true,
+				lastSeenAt: true,
+				driverName: true,
+				routeLabel: true,
+				organizationId: true,
+				organization: { select: { id: true, name: true, slug: true, type: true } },
+				screen: { select: { id: true, status: true, lastHeartbeatAt: true, deviceCode: true } },
+			},
+		});
+		return vehicles.map((v) => ({
+			...v,
+			hasPosition: v.latitude != null && v.longitude != null,
+		}));
+	}
+
+	async listTrackingDrivers(session: UserSession, organizationId?: string) {
+		const orgIds = await this.orgScope(session, 'vehicles');
+		const where: Prisma.VehicleWhereInput = {
+			deletedAt: null,
+			driverName: { not: null },
+			...(orgIds
+				? { organizationId: { in: orgIds } }
+				: organizationId
+					? { organizationId }
+					: {}),
+		};
+		const rows = await this.prisma.vehicle.findMany({
+			where,
+			select: { driverName: true },
+			distinct: ['driverName'],
+			orderBy: { driverName: 'asc' },
+			take: 200,
+		});
+		return rows
+			.map((r) => r.driverName)
+			.filter((n): n is string => Boolean(n && n.trim()));
+	}
+
+	async getVehicleTrajectory(
+		id: string,
+		session: UserSession,
+		query: TrajectoryQuery,
+	) {
+		const vehicle = await this.findOneVehicle(id, session);
+		const where: Prisma.GpsPositionWhereInput = { vehicleId: id };
+		const gte = query.from ? (toDate(query.from) ?? undefined) : undefined;
+		const lte = query.to ? (toDate(query.to) ?? undefined) : undefined;
+		if (gte || lte) {
+			where.recordedAt = { ...(gte ? { gte } : {}), ...(lte ? { lte } : {}) };
+		}
+		const total = await this.prisma.gpsPosition.count({ where });
+		// downsample simples: se houver mais pontos que maxPoints, salta por passo
+		const take = Math.min(total, query.maxPoints);
+		const step = total > query.maxPoints ? Math.ceil(total / query.maxPoints) : 1;
+		let positions = await this.prisma.gpsPosition.findMany({
+			where,
+			orderBy: { recordedAt: 'asc' },
+			select: { id: true, latitude: true, longitude: true, recordedAt: true },
+			...(step === 1 ? { take: query.maxPoints } : {}),
+		});
+		if (step > 1) {
+			positions = positions.filter((_, i) => i % step === 0);
+		}
+		const points = positions.map((p) => ({
+			id: p.id,
+			latitude: p.latitude,
+			longitude: p.longitude,
+			recordedAt: p.recordedAt,
+		}));
+		const start = points[0] ?? null;
+		const end = points[points.length - 1] ?? null;
+		return {
+			vehicle: {
+				id: vehicle.id,
+				licensePlate: vehicle.licensePlate,
+				fleetCode: vehicle.fleetCode,
+				driverName: vehicle.driverName,
+				status: vehicle.status,
+				organizationId: vehicle.organizationId,
+			},
+			from: query.from ?? null,
+			to: query.to ?? null,
+			totalPoints: total,
+			returnedPoints: points.length,
+			startAt: start?.recordedAt ?? null,
+			endAt: end?.recordedAt ?? null,
+			points,
+		};
+	}
+
+	async generateScreenDeviceToken(screenId: string, actorUserId: string) {
+		const screen = await this.prisma.screen.findFirst({
+			where: { id: screenId, deletedAt: null },
+			select: { id: true, deviceCode: true, vehicleId: true, vehicle: { select: { organizationId: true } } },
+		});
+		if (!screen) throw new NotFoundException('Ecr? n?o encontrado');
+		const token = randomBytes(32).toString('hex');
+		const authTokenHash = createHash('sha256').update(token).digest('hex');
+		await this.prisma.screen.update({ where: { id: screenId }, data: { authTokenHash } });
+		await this.audit.record({
+			actorUserId,
+			organizationId: screen.vehicle?.organizationId ?? null,
+			action: 'screen.deviceToken.generate',
+			targetType: 'Screen',
+			targetId: screenId,
+			metadata: { deviceCode: screen.deviceCode },
+		}).catch(() => undefined);
+		return { screenId, deviceCode: screen.deviceCode, token };
+	}
+
+	async ingestScreenGps(input: { deviceCode: string; token: string; latitude: number; longitude: number; recordedAt?: string }) {
+		const screen = await this.prisma.screen.findFirst({
+			where: { deviceCode: input.deviceCode, deletedAt: null },
+			select: { id: true, deviceCode: true, vehicleId: true, authTokenHash: true },
+		});
+		if (!screen || !screen.authTokenHash) {
+			throw new ForbiddenException('Credenciais de dispositivo inv?lidas');
+		}
+		const hash = createHash('sha256').update(input.token).digest('hex');
+		if (hash !== screen.authTokenHash) {
+			throw new ForbiddenException('Credenciais de dispositivo inv?lidas');
+		}
+		if (!screen.vehicleId) {
+			throw new BadRequestException('Ecr? sem viatura associada');
+		}
+		const recordedAt = toDate(input.recordedAt) ?? new Date();
+		const last = await this.prisma.gpsPosition.findFirst({
+			where: { vehicleId: screen.vehicleId },
+			orderBy: { recordedAt: 'desc' },
+			select: { recordedAt: true },
+		});
+		const tooSoon = last && (recordedAt.getTime() - last.recordedAt.getTime()) < 30_000;
+		await this.prisma.$transaction(async (tx) => {
+			await tx.vehicle.update({
+				where: { id: screen.vehicleId! },
+				data: { latitude: input.latitude, longitude: input.longitude, lastSeenAt: recordedAt },
+			});
+			if (!tooSoon) {
+				await tx.gpsPosition.create({
+					data: { vehicleId: screen.vehicleId!, latitude: input.latitude, longitude: input.longitude, recordedAt },
+				});
+			}
+			await tx.screen.update({
+				where: { id: screen.id },
+				data: { lastHeartbeatAt: recordedAt, lastSyncAt: recordedAt },
+			});
+		});
+		return { ok: true, recorded: !tooSoon };
 	}
 }

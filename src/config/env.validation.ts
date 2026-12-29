@@ -61,6 +61,7 @@ export const envSchema = z.object({
 		.int()
 		.min(1)
 		.default(180),
+	GPS_POSITION_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
 	OBSERVE_APP_KEY: z.string().optional(),
 	OBSERVE_APP_SECRET: z.string().optional(),
 });
