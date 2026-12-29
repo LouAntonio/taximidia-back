@@ -189,9 +189,39 @@ export class AuditService {
 			this.prisma.auditLog.count({ where }),
 		]);
 
+		// Fallback para registos legados (anteriores ao preenchimento de
+		// organizationId nas acções de organização): a relação Prisma é por FK,
+		// logo organizationId null => organization null mesmo quando o alvo é a
+		// própria organização. Resolve por targetId para manter a UI informativa.
+		const missingOrgIds = [
+			...new Set(
+				items
+					.filter(
+						(item) =>
+							!item.organization &&
+							item.targetType === 'Organization' &&
+							item.targetId,
+					)
+					.map((item) => item.targetId),
+			),
+		];
+		const fallbackOrgs =
+			missingOrgIds.length > 0
+				? await this.prisma.organization.findMany({
+						where: { id: { in: missingOrgIds } },
+						select: { id: true, name: true, type: true },
+					})
+				: [];
+		const fallbackById = new Map(fallbackOrgs.map((org) => [org.id, org]));
+
 		return {
 			items: items.map((item) => ({
 				...item,
+				organization:
+					item.organization ??
+					(item.targetType === 'Organization'
+						? (fallbackById.get(item.targetId) ?? null)
+						: null),
 				metadata: sanitizeAuditMetadata(item.metadata),
 			})),
 			total,
