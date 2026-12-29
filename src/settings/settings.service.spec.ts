@@ -100,6 +100,6 @@ describe('SettingsService', () => {
 				},
 			}),
 		);
-		expect(result).toHaveLength(8);
+		expect(result).toHaveLength(9);
 	});
 });
