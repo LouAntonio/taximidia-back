@@ -79,7 +79,8 @@ export class FleetService {
 			where: { id: organizationId, deletedAt: null },
 			select: { id: true, type: true, suspendedAt: true },
 		});
-		if (!organization) throw new NotFoundException('Organização não encontrada');
+		if (!organization)
+			throw new NotFoundException('Organização não encontrada');
 		if (organization.suspendedAt) {
 			throw new ForbiddenException('Organização suspensa');
 		}
@@ -191,7 +192,9 @@ export class FleetService {
 			});
 			if (!sim) throw new NotFoundException('SIM n�o encontrado');
 			if (sim.organizationId && sim.organizationId !== orgId) {
-				throw new BadRequestException('O SIM pertence a outra organiza��o');
+				throw new BadRequestException(
+					'O SIM pertence a outra organiza��o',
+				);
 			}
 		}
 
@@ -215,7 +218,9 @@ export class FleetService {
 						where: { id: { in: input.zoneIds }, deletedAt: null },
 					});
 					if (count !== input.zoneIds.length) {
-						throw new NotFoundException('Uma ou mais zonas n�o existem');
+						throw new NotFoundException(
+							'Uma ou mais zonas n�o existem',
+						);
 					}
 					await tx.vehicleZone.createMany({
 						data: input.zoneIds.map((zoneId) => ({
@@ -258,7 +263,9 @@ export class FleetService {
 						where: { id: { in: input.zoneIds }, deletedAt: null },
 					});
 					if (count !== input.zoneIds.length) {
-						throw new NotFoundException('Uma ou mais zonas não existem');
+						throw new NotFoundException(
+							'Uma ou mais zonas não existem',
+						);
 					}
 				}
 
@@ -656,7 +663,11 @@ export class FleetService {
 			where: {
 				deletedAt: null,
 				...(scopedOrganizationIds
-					? { vehicle: { organizationId: { in: scopedOrganizationIds } } }
+					? {
+							vehicle: {
+								organizationId: { in: scopedOrganizationIds },
+							},
+						}
 					: {}),
 				...(query.status ? { status: query.status } : {}),
 				...(query.search

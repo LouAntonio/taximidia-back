@@ -257,17 +257,27 @@ export function createAuth(
 						title: 'Convite para organização',
 						preheader: `Convite para ${data.organization.name} na TáxiMídia.`,
 						intro: `${data.inviter.user.name || data.inviter.user.email} convidou-o para a organização ${data.organization.name}.`,
-						contentHtml: '<p style="margin:0;">Clique no botão abaixo para ver e aceitar o convite na plataforma.</p>',
+						contentHtml:
+							'<p style="margin:0;">Clique no botão abaixo para ver e aceitar o convite na plataforma.</p>',
 						ctaLabel: 'Ver convite',
 						ctaUrl: inviteUrl,
-						footerNote: 'Se não esperava este convite, pode ignorar este email.',
+						footerNote:
+							'Se não esperava este convite, pode ignorar este email.',
 					});
 					if (notifications) {
-						const jobId = createHash('sha256').update(`invite:${data.id}:${data.email}`).digest('hex').slice(0, 24);
-						await notifications.enqueueEmail({ to: data.email, subject, text, html }, `org-invite-${jobId}`);
+						const jobId = createHash('sha256')
+							.update(`invite:${data.id}:${data.email}`)
+							.digest('hex')
+							.slice(0, 24);
+						await notifications.enqueueEmail(
+							{ to: data.email, subject, text, html },
+							`org-invite-${jobId}`,
+						);
 						return;
 					}
-					console.warn(`[org-invite] Notificações não ligadas; convite para ${data.email}: ${inviteUrl}`);
+					console.warn(
+						`[org-invite] Notificações não ligadas; convite para ${data.email}: ${inviteUrl}`,
+					);
 				},
 				schema: {
 					organization: {

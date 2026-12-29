@@ -309,7 +309,9 @@ export class UsersService {
 		const resolvedActiveOrganizationId =
 			activeOrganizationId == null
 				? (memberships[0]?.organizationId ?? null)
-				: memberships.some((m) => m.organizationId === activeOrganizationId)
+				: memberships.some(
+							(m) => m.organizationId === activeOrganizationId,
+					  )
 					? activeOrganizationId
 					: null;
 
@@ -473,7 +475,9 @@ export class UsersService {
 		const resolvedActiveOrganizationId =
 			activeOrganizationId == null
 				? (memberships[0]?.organizationId ?? null)
-				: memberships.some((m) => m.organizationId === activeOrganizationId)
+				: memberships.some(
+							(m) => m.organizationId === activeOrganizationId,
+					  )
 					? activeOrganizationId
 					: null;
 		return memberships.map((m) => ({

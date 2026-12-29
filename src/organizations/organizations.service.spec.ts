@@ -49,14 +49,22 @@ describe('OrganizationsService', () => {
 	} as any;
 	const notifications = {
 		createForUser: (jest.fn() as any).mockResolvedValue(undefined),
-		createForOrganizationMembers: (jest.fn() as any).mockResolvedValue({ created: 0 }),
+		createForOrganizationMembers: (jest.fn() as any).mockResolvedValue({
+			created: 0,
+		}),
 	} as any;
 
 	let service: OrganizationsService;
 
 	beforeEach(() => {
 		jest.clearAllMocks();
-		service = new OrganizationsService(prisma, auth, audit, r2, notifications);
+		service = new OrganizationsService(
+			prisma,
+			auth,
+			audit,
+			r2,
+			notifications,
+		);
 	});
 
 	it('rejects role incompatible with organization type', async () => {

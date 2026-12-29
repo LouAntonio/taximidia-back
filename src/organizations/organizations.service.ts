@@ -514,7 +514,9 @@ export class OrganizationsService {
 				type: 'SYSTEM',
 				title: 'Convite para organização',
 				body: `Foi convidado para aderir à organização ${org.name}.`,
-				link: invitationId ? `/app/convites?convite=${invitationId}` : '/app/convites',
+				link: invitationId
+					? `/app/convites?convite=${invitationId}`
+					: '/app/convites',
 				organizationId: orgId,
 			});
 		}
