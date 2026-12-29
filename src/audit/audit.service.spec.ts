@@ -94,6 +94,53 @@ describe('AuditService', () => {
 			expect(where).toContain('u1');
 		});
 
+		it('qualquer membro (viewer) vê a actividade completa da org com scope=organization', async () => {
+			memberFindFirst.mockResolvedValue({ id: 'm1', role: 'viewer' });
+			await listService.list(
+				{ userId: 'u1', role: 'USER' },
+				{
+					...query,
+					scope: 'organization',
+					organizationId: '019a0000-0000-7000-8000-0000000000aa',
+				},
+			);
+			const where = JSON.stringify(findMany.mock.calls[0][0].where);
+			expect(where).toContain('019a0000-0000-7000-8000-0000000000aa');
+			expect(where).toContain('Organization');
+			expect(where).toContain('u1');
+		});
+
+		it('não-membro com scope=organization só vê as próprias acções', async () => {
+			memberFindFirst.mockResolvedValue(null);
+			await listService.list(
+				{ userId: 'u1', role: 'USER' },
+				{
+					...query,
+					scope: 'organization',
+					organizationId: '019a0000-0000-7000-8000-0000000000aa',
+				},
+			);
+			expect(findMany.mock.calls[0][0].where).toEqual({
+				AND: [{ actorUserId: 'u1' }],
+			});
+		});
+
+		it('scope=mine força só as próprias mesmo sendo membro', async () => {
+			memberFindFirst.mockResolvedValue({ id: 'm1', role: 'owner' });
+			await listService.list(
+				{ userId: 'u1', role: 'USER' },
+				{
+					...query,
+					scope: 'mine',
+					organizationId: '019a0000-0000-7000-8000-0000000000aa',
+				},
+			);
+			expect(findMany.mock.calls[0][0].where).toEqual({
+				AND: [{ actorUserId: 'u1' }],
+			});
+			expect(memberFindFirst).not.toHaveBeenCalled();
+		});
+
 		it('MODERATOR vê o domínio de moderação', async () => {
 			await listService.list({ userId: 'm1', role: 'MODERATOR' }, query);
 			const where = JSON.stringify(findMany.mock.calls[0][0].where);

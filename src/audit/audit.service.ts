@@ -58,8 +58,9 @@ export class AuditService {
 	 * Scope server-side por papel global:
 	 * ADMIN vê tudo (com filtro de org opcional); MODERATOR/FLEET_MANAGER/
 	 * FINANCE veem só o seu domínio + próprias acções; USER vê as próprias
-	 * acções e, se for owner/admin da organização pedida (ou activa via
-	 * scope=organization), toda a actividade dessa organização.
+	 * acções. Com `scope=organization` explícito (aba Actividade da org),
+	 * qualquer membro dessa organização — qualquer papel de membro — vê toda
+	 * a actividade da organização (+ as suas acções).
 	 * `scope=mine` força apenas as próprias acções em qualquer papel.
 	 */
 	private async scopeWhere(
@@ -68,6 +69,21 @@ export class AuditService {
 	): Promise<Prisma.AuditLogWhereInput> {
 		const own: Prisma.AuditLogWhereInput = { actorUserId: actor.userId };
 		if (query.scope === 'mine') return own;
+
+		if (query.scope === 'organization' && query.organizationId) {
+			const membership = await this.prisma.member.findFirst({
+				where: {
+					userId: actor.userId,
+					organizationId: query.organizationId,
+				},
+				select: { id: true },
+			});
+			if (membership) {
+				return {
+					OR: [this.organizationWhere(query.organizationId), own],
+				};
+			}
+		}
 
 		if (actor.role === 'ADMIN') {
 			return query.organizationId
@@ -125,19 +141,9 @@ export class AuditService {
 			};
 		}
 
-		// USER (não-staff): organização só para owner/admin dessa org.
-		const organizationId = query.organizationId;
-		if (organizationId && query.scope === 'organization') {
-			const membership = await this.prisma.member.findFirst({
-				where: { userId: actor.userId, organizationId },
-				select: { role: true },
-			});
-			if (membership?.role === 'owner' || membership?.role === 'admin') {
-				return {
-					OR: [this.organizationWhere(organizationId), own],
-				};
-			}
-		}
+		// USER (não-staff) sem scope de organização: apenas as próprias acções.
+		// (Com scope=organization, a verificação de membership acima já trata
+		// membros de qualquer papel e cai aqui quem não é membro.)
 		return own;
 	}
 
